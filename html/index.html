@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>abg_c4 sound</title></head>
+<body style="background:transparent">
+<script>
+// abg_c4: plays the resource's recorded sounds (see CREDITS.md). Messages from the client script:
+//   { type: 'play', file, volume }        one shot (beeps)
+//   { type: 'loop', id, file, volume }    start a looping sound, or change its volume (fire)
+//   { type: 'stop', id } / { type: 'stopAll' }
+const loops = {};
+const okFile = (f) => typeof f === 'string' && /^[a-z0-9_]+\.ogg$/.test(f);
+const vol = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+
+function stop(id) {
+    const a = loops[id];
+    if (!a) return;
+    a.pause();
+    a.src = '';
+    delete loops[id];
+}
+
+window.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === 'play' && okFile(d.file)) {
+        const a = new Audio('sounds/' + d.file);
+        a.volume = vol(d.volume);
+        a.play().catch(() => {});
+    } else if (d.type === 'loop' && typeof d.id === 'string') {
+        let a = loops[d.id];
+        if (!a) {
+            if (!okFile(d.file)) return;
+            a = new Audio('sounds/' + d.file);
+            a.loop = true;
+            // start each fire at a different point of the recording so two fires never sound the same
+            a.addEventListener('loadedmetadata', () => { a.currentTime = Math.random() * Math.max(0, a.duration - 1); }, { once: true });
+            loops[d.id] = a;
+            a.volume = vol(d.volume);
+            a.play().catch(() => {});
+        }
+        a.volume = vol(d.volume);
+    } else if (d.type === 'stop' && typeof d.id === 'string') {
+        stop(d.id);
+    } else if (d.type === 'stopAll') {
+        Object.keys(loops).forEach(stop);
+    }
+});
+</script>
+</body>
+</html>

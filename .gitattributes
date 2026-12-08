@@ -1,0 +1,12 @@
+* text=auto
+*.lua text eol=lf
+*.md text eol=lf
+*.ydr binary
+*.ytd binary
+*.ybn binary
+*.ytyp binary
+*.ymap binary
+*.ymf binary
+*.ogg binary
+*.png binary
+*.jpg binary

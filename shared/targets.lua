@@ -1,0 +1,274 @@
+-- abg_c4 - TARGETS: the map structures that C4 can bring down.
+-- (Arabic: الأهداف - المباني والجسور والأبراج التي يسقطها الـ C4.)
+--
+-- Remove a target  : delete its { ... } block below (or put -- in front of each line). Nothing else is needed.
+-- Add a prop target : see AI_GUIDE.md, section "Add a new target". Props on legs (water towers, pylons) are easy;
+--                     buildings and bridges need models built by the tools in source/tools.
+--
+-- Fields
+--   id            unique name used by the admin commands (c4tp, c4fall, c4reset)
+--   label         name shown in /c4targets
+--   model/coords/heading   the map prop (props only; buildings and bridges take these from shared/structures.lua)
+--   supports      support points in local metres (x right, y forward, z up from the origin). A device within
+--                 Config.Explosion.supportRadius (sideways) of a point destroys it.
+--   com           centre of mass (local). The target falls when it is no longer inside the remaining supports.
+--   height        metres, for the fall time and where it lands
+--   zone          devices within this distance count as "on this target" (Config.MaxPerTarget)
+--   collapse      'sink' (building drops into its footprint), 'span' (bridge deck turns down), none (tips over)
+--   supportRadius / supportHeight   override the global values for this target
+
+-- targets: real GTA map props that fall when enough of their support points are destroyed.
+-- model + coords + heading come from the game's map files (see ADD_TARGET.md). supports are local offsets
+-- (x right, y forward, z up, relative to the model's origin). com = centre of mass (local). height = for the fall.
+-- The structure falls when the centre of mass is no longer inside the area spanned by the remaining supports.
+Config.Targets = {
+    {
+        id = 'tower_sandy', label = 'Sandy Shores water tower', model = `prop_watertower04`,
+        coords = vec3(1744.188, 3330.924, 40.117), heading = 20.0,
+        supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
+        com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
+    },
+    {
+        id = 'tower_port', label = 'Port water tower', model = `prop_watertower04`,
+        coords = vec3(146.703, -2626.422, 4.996), heading = -91.4,
+        supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
+        com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
+    },
+    {
+        id = 'tower_mirror', label = 'Mirror Park water tower', model = `prop_watertower04`,
+        coords = vec3(1005.276, -104.981, 72.871), heading = 45.0,
+        supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
+        com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
+    },
+    {
+        id = 'tank_port', label = 'Port small water tank', model = `prop_watertower02`,
+        coords = vec3(-176.421, -2645.673, 5.012), heading = 0.0,
+        supports = { vec3(0.95, 0.97, 0.0), vec3(-0.96, 0.99, 0.0), vec3(0.95, -0.97, 0.0), vec3(-0.95, -0.97, 0.0) },
+        com = vec3(0.0, 0.0, 6.0), height = 8.8, zone = 10.0,
+    },
+    {
+        id = 'windmill_grapeseed', label = 'Grapeseed farm windmill', model = `prop_rural_windmill`,
+        coords = vec3(2479.087, 4966.053, 43.325), heading = -74.9,
+        supports = { vec3(0.6, 0.6, 0.0), vec3(-0.6, 0.6, 0.0), vec3(0.6, -0.6, 0.0), vec3(-0.6, -0.6, 0.0) },
+        com = vec3(0.0, 0.0, 5.0), height = 11.2, zone = 10.0,
+        lods = { `prop_rural_windmill_l1`, `prop_rural_windmill_l2` },
+    },
+    {
+        id = 'pylon_cypress', label = 'Cypress Flats power pylon', model = `prop_pylon_04`,
+        coords = vec3(912.426, -2552.417, 31.329), heading = 84.6,
+        supports = { vec3(-8.88, -8.92, 0.0), vec3(-8.88, -0.02, 0.0), vec3(0.0, -8.92, 0.0), vec3(0.0, -0.02, 0.0) },
+        com = vec3(-4.44, -4.47, 20.0), height = 60.0, zone = 22.0, supportHeight = 14.0,
+    },
+
+    -- buildings and bridges of the map (structure = id in shared/structures.lua: position, rotation and models come from
+    -- there). supports are local to the structure (x right, y forward, z up from its origin).
+    -- collapse 'sink': a building drops into its footprint when it can no longer stand (centre of mass outside the
+    --   supports left, or `critical` part of them gone); drop = how far it sinks, tilt = how much it leans.
+    -- collapse 'span': a bridge deck turns down at the broken support; drop = height of the deck above what is below,
+    --   deckZ = height of the deck (local), overhang = deck length beyond the broken support.
+    -- no collapse value: the structure tips over its remaining supports like the props above (towers).
+    -- dust = size of the dust clouds (1 = a house).
+
+    -- small building
+    {
+        id = 'house_sandy', label = 'Sandy Shores house', structure = 'house_sandy', collapse = 'sink',
+        supports = { vec3(6.9, 8.9, -2.06), vec3(-6.9, 8.9, -2.06), vec3(6.9, -8.9, -2.06), vec3(-6.9, -8.9, -2.06) },
+        com = vec3(0.0, 0.0, -0.5), height = 4.1, drop = 3.8, tilt = 6.0, critical = 0.5, zone = 16.0, supportHeight = 5.0,
+        dust = 1.0,
+    },
+    -- medium building: the car repair garage on the north shore of the Alamo Sea
+    {
+        id = 'garage_alamo', label = 'Alamo Sea garage', structure = 'garage_alamo', collapse = 'sink',
+        supports = { vec3(0.8, -6.8, -1.53), vec3(11.2, -6.8, -1.53), vec3(0.8, 11.8, -1.53), vec3(11.2, 11.8, -1.53) },
+        com = vec3(6.0, 2.5, 1.0), height = 6.5, drop = 6.0, tilt = 6.0, critical = 0.5, zone = 18.0, supportHeight = 6.0,
+        dust = 1.3,
+    },
+    -- big industrial building: towers, silos and conveyors of the gravel plant west of Harmony (31 m high)
+    {
+        id = 'plant_harmony', label = 'Harmony gravel plant', structure = 'plant_harmony', collapse = 'sink',
+        supports = { vec3(-4.3, 23.1, -15.7), vec3(3.4, 9.0, -15.7), vec3(-27.2, 10.6, -15.7), vec3(-19.5, -3.5, -15.7),
+                     vec3(-15.7, 16.8, -15.7), vec3(-8.1, 2.8, -15.7) },
+        com = vec3(-11.9, 9.8, -5.0), height = 31.0, drop = 27.0, tilt = 8.0, critical = 0.5, zone = 34.0, supportHeight = 8.0,
+        dust = 2.4,
+    },
+    -- tower: the 94 m radio antenna of Sandy Shores (lattice, four legs) tips over when two legs on one side are gone
+    {
+        id = 'antenna_sandy', label = 'Sandy Shores radio antenna', structure = 'antenna_sandy',
+        supports = { vec3(-3.1, 0.9, -19.7), vec3(1.9, 4.9, -19.7), vec3(8.7, -0.1, -19.7), vec3(3.7, -4.4, -19.7) },
+        com = vec3(2.8, 0.3, 10.0), height = 94.0, fallAngle = 86.0, zone = 14.0, supportHeight = 6.0, dust = 1.6,
+        -- props on the mast that the structure tool did not take: the dish cluster at the top stayed floating
+        -- over the fallen tower (seen 7 Dec)
+        hideModels = {
+            { model = `prop_telegwall_01a`, at = vec3(1869.621, 3713.655, 120.146), r = 1.0 },
+            { model = `prop_gshotsensor_01`, at = vec3(1869.146, 3714.163, 115.461), r = 1.0 },
+            { model = `prop_warninglight_01`, at = vec3(1872.168, 3709.858, 90.009), r = 1.0 },
+            { model = `prop_warninglight_01`, at = vec3(1866.743, 3717.319, 90.009), r = 1.0 },
+            { model = `prop_wall_light_02a`, at = vec3(1865.210, 3711.049, 112.799), r = 1.0 },
+            { model = `prop_wall_light_02a`, at = vec3(1871.845, 3709.108, 112.799), r = 1.0 },
+            { model = `prop_wall_light_02a`, at = vec3(1867.005, 3718.017, 112.806), r = 1.0 },
+            -- the rest of the props on top (the dish stayed floating after the fall, 7 Dec)
+            { model = `prop_satdish_s_05b`, at = vec3(1869.5, 3713.5, 112.0), r = 15.0 },
+            { model = `prop_telegwall_01a`, at = vec3(1869.5, 3713.5, 112.0), r = 15.0 },
+            { model = `prop_warninglight_01`, at = vec3(1869.5, 3713.5, 112.0), r = 15.0 },
+            { model = `prop_wall_light_02a`, at = vec3(1869.5, 3713.5, 112.0), r = 15.0 },
+        },
+        swapModels = { { model = `cs4_rd_props_prop32_20_lod`, at = vec3(1869.45, 3712.13, 113.41) } },   -- far model of that dish
+    },
+    -- bridges
+    {
+        -- railway trestle over the river at the west end of the Alamo Sea: two steel towers, concrete abutments
+        id = 'bridge_river', label = 'Alamo railway trestle', structure = 'bridge_river', collapse = 'span',
+        supports = { vec3(-32.5, 17.8, -2.0), vec3(-10.2, 5.6, -4.9), vec3(14.1, -7.7, -11.4), vec3(32.4, -17.8, 0.0) },
+        com = vec3(0.0, 0.0, 6.0), height = 22.0, drop = 16.0, deckZ = 9.5, overhang = 6.0, zone = 50.0, supportHeight = 16.0,
+        dust = 1.6,
+    },
+    {
+        -- the railway span next to it (two concrete piers)
+        id = 'bridge_span', label = 'Alamo railway span', structure = 'bridge_approach', collapse = 'span',
+        supports = { vec3(-14.7, 8.1, -5.5), vec3(16.0, -8.8, -5.5) },
+        com = vec3(0.0, 0.0, 2.0), height = 10.0, drop = 9.0, deckZ = 4.5, overhang = 5.0, zone = 32.0, supportHeight = 9.0,
+        dust = 1.2,
+    },
+    {
+        -- small concrete road bridge over a wash (culvert)
+        id = 'bridge_culvert', label = 'Concrete road bridge (wash)', structure = 'bridge_cnc', collapse = 'span',
+        supports = { vec3(3.2, 0.0, -1.88), vec3(-3.2, 0.0, -1.88) },
+        com = vec3(0.0, 0.0, 0.0), height = 3.8, drop = 3.0, deckZ = 1.6, overhang = 0.7, zone = 9.0, supportHeight = 5.0,
+        dust = 0.8,
+    },
+
+    -- ===================== Los Santos =====================
+    -- supports were placed from each structure's measured footprint (source/review/struct_ls_*.png). A long bridge
+    -- with several piers drops into the river as a whole when any pier point goes (collapse 'sink', critical small):
+    -- one rigid piece turning around a far support would lift its other end into the air.
+    -- road = { a, b, width } along the deck (local): no AI traffic over it while it is down.
+
+    -- small building: two-storey house on the Vespucci canals (35 m long: corners and the middle of the long walls)
+    {
+        id = 'ls_house_canal', label = 'Vespucci canal house', structure = 'ls_house_canal', collapse = 'sink',
+        supports = { vec3(6.8, 16.5, -6.18), vec3(-6.8, 16.5, -6.18), vec3(6.8, 0.0, -6.18), vec3(-6.8, 0.0, -6.18),
+                     vec3(6.8, -16.7, -6.18), vec3(-6.8, -16.7, -6.18) },
+        com = vec3(0.0, -0.1, -2.0), height = 12.4, drop = 11.5, tilt = 6.0, critical = 0.5, zone = 22.0, supportHeight = 6.0,
+        dust = 1.5,
+    },
+    -- small shop: the taco shop on Innocence Boulevard (Strawberry)
+    {
+        id = 'ls_tacoshop', label = 'Strawberry taco shop', structure = 'ls_tacoshop', collapse = 'sink',
+        supports = { vec3(7.5, -5.1, -5.65), vec3(7.5, 5.8, -5.65), vec3(-8.1, 5.9, -5.65), vec3(-6.6, -3.4, -5.65) },
+        com = vec3(0.1, 0.6, -2.0), height = 11.3, drop = 10.0, tilt = 5.0, critical = 0.5, zone = 16.0, supportHeight = 5.0,
+        dust = 1.1,
+    },
+    -- big building: the church in Davis (42 x 48 m, steeple 23 m): corners and the middle of every wall
+    {
+        id = 'ls_church', label = 'Davis church', structure = 'ls_church', collapse = 'sink',
+        supports = { vec3(4.0, -23.0, -11.41), vec3(11.3, -13.5, -11.41), vec3(18.5, -4.0, -11.41), vec3(6.0, 8.5, -11.41),
+                     vec3(-6.6, 21.0, -11.41), vec3(-13.2, 13.0, -11.41), vec3(-19.8, 5.0, -11.41), vec3(-11.5, -7.0, -11.41) },
+        com = vec3(-0.4, -0.3, -5.0), height = 22.9, drop = 21.0, tilt = 5.0, critical = 0.5, zone = 34.0, supportHeight = 6.0,
+        dust = 2.2,
+    },
+    -- big industrial building: warehouse in El Burro Heights (41 x 71 m, 20 m high)
+    {
+        id = 'ls_warehouse', label = 'El Burro warehouse', structure = 'ls_warehouse', collapse = 'sink',
+        supports = { vec3(12.5, -35.5, -9.38), vec3(15.6, -2.0, -9.38), vec3(18.3, 32.0, -9.38),
+                     vec3(-20.5, 35.5, -9.38), vec3(-23.5, 1.5, -9.38), vec3(-26.0, -32.3, -9.38) },
+        com = vec3(-4.0, 0.0, -2.0), height = 19.6, drop = 18.0, tilt = 4.0, critical = 0.5, zone = 45.0, supportHeight = 6.0,
+        dust = 2.6,
+    },
+    -- tower: steel water tower on the hill of Murrieta Heights (six legs, tank on top, 27 m): tips over its legs
+    {
+        id = 'ls_watertower', label = 'Murrieta water tower', structure = 'ls_watertower',
+        supports = { vec3(-4.3, 2.8, -13.39), vec3(1.2, 2.8, -13.39), vec3(6.9, 2.8, -13.39),
+                     vec3(-4.3, -3.2, -13.39), vec3(1.2, -3.2, -13.39), vec3(6.9, -3.2, -13.39) },
+        com = vec3(1.3, -0.2, 6.0), height = 26.8, zone = 12.0, supportHeight = 6.0, dust = 1.4,
+    },
+    -- small road bridge: one arch over a Vespucci canal; two points on each abutment
+    {
+        id = 'ls_bridge_canal', label = 'Vespucci canal bridge', structure = 'ls_bridge_canal', collapse = 'span',
+        supports = { vec3(10.3, -9.6, -1.0), vec3(3.4, -13.6, -1.0), vec3(-3.8, 14.2, -1.0), vec3(-10.6, 10.2, -1.0) },
+        com = vec3(0.0, 0.0, 1.5), height = 7.4, drop = 6.5, deckZ = 2.5, overhang = 5.0, zone = 24.0, supportHeight = 6.0,
+        dust = 1.0, road = { vec3(8.3, -14.2, 3.4), vec3(-8.4, 14.3, 3.4), 14.0 },
+        -- the abutments are at the water: a device on the road over an abutment is 5-6 m from its points (seen in game)
+        supportRadius = 7.0,
+    },
+    -- railway truss over the Los Santos river (Cypress Flats): two river piers and the two bank ends
+    {
+        id = 'ls_bridge_rail', label = 'LS river railway bridge', structure = 'ls_bridge_rail', collapse = 'sink',
+        supports = { vec3(17.2, -29.4, -5.0), vec3(22.0, -26.0, -5.0), vec3(0.3, -5.3, -5.0), vec3(5.1, -1.9, -5.0),
+                     vec3(26.2, -37.0, -5.0), vec3(-4.0, 5.3, -5.0) },
+        com = vec3(11.0, -16.0, -1.0), height = 11.0, drop = 9.0, tilt = 4.0, critical = 0.1, fallTime = 3.0, zone = 46.0,
+        supportHeight = 6.0, dust = 2.0,
+    },
+    -- big road bridge: four lanes over the Los Santos river (190 m, four piers each 45 m wide: five points on each)
+    {
+        id = 'ls_bridge_river', label = 'LS river road bridge', structure = 'ls_bridge_river', collapse = 'sink',
+        supports = {
+            vec3(-40.2, -19.8, -1.0), vec3(-39.4, -9.7, -1.0), vec3(-38.5, 0.4, -1.0), vec3(-37.7, 10.4, -1.0), vec3(-36.8, 20.5, -1.0),
+            vec3(-9.0, -22.5, -1.0), vec3(-8.2, -12.4, -1.0), vec3(-7.3, -2.4, -1.0), vec3(-6.5, 7.7, -1.0), vec3(-5.6, 17.8, -1.0),
+            vec3(23.8, -25.4, -1.0), vec3(24.7, -15.3, -1.0), vec3(25.5, -5.3, -1.0), vec3(26.4, 4.8, -1.0), vec3(27.2, 14.9, -1.0),
+            vec3(54.1, -28.1, -1.0), vec3(54.9, -18.0, -1.0), vec3(55.8, -7.9, -1.0), vec3(56.6, 2.2, -1.0), vec3(57.4, 12.3, -1.0),
+        },
+        com = vec3(9.0, -2.0, 4.0), height = 22.0, drop = 16.0, tilt = 3.0, critical = 0.04, fallTime = 4.0, zone = 60.0,
+        supportHeight = 11.0, dust = 3.0, road = { vec3(76.4, -12.3, 9.0), vec3(-78.2, 8.6, 9.0), 44.0 },
+    },
+    -- skyscraper: the FIB tower downtown (75 x 65 m, 237 m high). Eight points at the foot of its walls: the plaza on
+    -- the north, east and west sides, the lower street on the south side (heights measured from the map collision).
+    -- Two neighbouring points bring it down to that side; five or more and it comes straight down.
+    {
+        id = 'ls_fib_tower', label = 'FIB tower (downtown)', structure = 'ls_fib_tower', collapse = 'sink',
+        supports = { vec3(37.0, 0.0, -107.2), vec3(25.8, 25.8, -107.2), vec3(0.0, 32.0, -107.2), vec3(-25.3, 25.3, -107.2),
+                     vec3(-37.0, 0.0, -108.5), vec3(-24.8, -24.8, -122.8), vec3(0.0, -32.0, -122.4), vec3(26.6, -26.6, -107.2) },
+        com = vec3(0.0, 0.0, -10.0), height = 237.0, drop = 230.0, tilt = 3.0, critical = 0.25, straightDown = 0.6,
+        zone = 60.0, supportHeight = 8.0, supportRadius = 6.0, dust = 6.0, chunkLod = 1500.0,
+        interiors = { vec3(136.0, -761.0, 234.2), vec3(136.0, -761.0, 242.2), vec3(136.0, -761.0, 250.2),
+                      vec3(136.0, -761.0, 258.2), vec3(110.0, -748.0, 46.0) },
+        hideModels = {
+            { model = `v_ilev_fib_atrgl1`, at = vec3(136.0, -749.3, 263.0), r = 12.0 },
+            { model = `v_ilev_fib_atrgl2`, at = vec3(136.0, -749.3, 263.0), r = 12.0 },
+            { model = `v_ilev_fib_atrgl1s`, at = vec3(136.0, -749.3, 263.0), r = 12.0 },
+            { model = `v_ilev_fib_atrgl2s`, at = vec3(136.0, -749.3, 263.0), r = 12.0 },
+            -- roof props and extra map pieces of the tower (they stayed floating after the fall, 7 Dec)
+            { model = `prop_satdish_l_01`, at = vec3(140.0, -750.0, 255.0), r = 35.0 },
+            { model = `prop_solarpanel_01`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_radiomast01`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_elecbox_10`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_elecbox_17`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_elecbox_23`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_elecbox_24`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_bmu_01_b`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_roofvent_03a`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_roofvent_07a`, at = vec3(140.0, -750.0, 260.0), r = 35.0 },
+            { model = `prop_wall_light_10a`, at = vec3(140.0, -750.0, 263.0), r = 35.0 },
+            { model = `prop_wall_light_03a`, at = vec3(140.0, -750.0, 263.0), r = 35.0 },
+            { model = `prop_wall_light_02a`, at = vec3(118.0, -760.0, 180.0), r = 75.0 },
+            { model = `prop_fax_01`, at = vec3(163.0, -762.0, 170.0), r = 75.0 },
+            { model = `v_ret_gc_trays`, at = vec3(163.0, -762.0, 170.0), r = 75.0 },
+            { model = `dt1_05_top_dc03`, at = vec3(114.343, -758.742, 113.452), r = 2.0 },
+            { model = `dt1_05_top_mc02dl`, at = vec3(135.995, -749.282, 263.854), r = 2.0 },
+            { model = `dt1_05_templightfix2`, at = vec3(135.855, -749.219, 260.777), r = 2.0 },
+            { model = `dt1_05_build1_repair`, at = vec3(155.357, -745.446, 249.372), r = 2.0 },
+            { model = `dt1_05_build1_sd`, at = vec3(136.004, -749.287, 153.302), r = 2.0 },
+            { model = `dt1_05_fib_heist_dmg`, at = vec3(136.004, -749.287, 153.302), r = 2.0 },
+            { model = `dt1_05_fbi_colplug`, at = vec3(140.222, -745.96, 164.652), r = 2.0 },
+            { model = `dt1_05_mission_extras`, at = vec3(140.222, -745.96, 164.652), r = 2.0 },
+            { model = `dt1_05_fib_cut`, at = vec3(136.004, -749.287, 153.302), r = 2.0 },      -- lit sign and roof outline at night
+        },
+        -- (the far models of those roof props are found by source/tools/slodcut.py: shared/slods.lua)
+    },
+}
+
+-- structures: position and heading from the map data
+for _, t in ipairs(Config.Targets) do
+    local s = t.structure and ABG_STRUCTURES and ABG_STRUCTURES[t.structure]
+    if s then
+        t.coords = t.coords or s.origin
+        t.heading = t.heading or s.heading
+        if t.road then                     -- deck line (local) -> world, for switching AI traffic off over it
+            local h = math.rad(t.heading)
+            local c, sn = math.cos(h), math.sin(h)
+            local function world(v) return vec3(t.coords.x + v.x * c - v.y * sn, t.coords.y + v.x * sn + v.y * c, t.coords.z + v.z) end
+            t.roads = { { world(t.road[1]), world(t.road[2]), t.road[3] } }
+        end
+    elseif t.structure then
+        print(('[abg_c4] target %s: structure %s not found in shared/structures.lua'):format(t.id, t.structure))
+    end
+end

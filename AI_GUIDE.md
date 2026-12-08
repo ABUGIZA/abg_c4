@@ -1,0 +1,192 @@
+# abg_c4 — guide for AI assistants and developers
+
+> **عربي:** هذا الملف مكتوب للذكاء الاصطناعي وللمبرمجين. أعطه للذكاء الاصطناعي كما هو مع طلبك، مثلاً: «اقرأ AI_GUIDE.md ثم أضف هدفاً جديداً» أو «اربط السكربت بمخزون qb-inventory».
+
+You are helping a FiveM server owner change this resource. Read this whole file before editing anything. Keep the
+owner's server working: change one thing at a time, and tell them exactly what to restart and how to test it.
+
+## 1. What the resource does
+
+A C4 device item (ox_inventory) that a player:
+1. carries with both hands;
+2. aims at a floor, wall or pole, and places;
+3. arms with a timer (15–600 s).
+
+Other players can defuse it by cutting the one correct wire out of four. At zero it explodes:
+- layered GTA explosions, fire, a tall smoke column;
+- if it was close to the support points of a configured target, that target falls.
+
+Targets are real GTA map objects:
+- props (water towers, a windmill, a pylon) that tip over;
+- map buildings and bridges that collapse into pre-broken chunks along physics tracks baked in advance.
+
+Everything is synced; late joiners see the current state. Fallen targets stand up again after `Config.RestoreAfter`.
+
+## 2. Rules that must not be broken
+
+1. **The server is the authority.** The server owns:
+   - every device and its timer;
+   - the correct wire, which is never sent to a client;
+   - the support damage and which target falls.
+
+   Clients only draw what they are sent and ask through `lib.callback`. Never move a decision to the client.
+2. **Admin commands stay restricted** with `restricted = Config.AdminGroup` (ox_lib `lib.addCommand`). Never add a
+   command, net event or callback that lets a normal player spawn devices, make targets fall or restore them.
+3. **Every callback validates its input**: type checks, distance from the player's real position, limits, and item
+   count before removal. Keep this for anything new.
+4. **The resource folder name must stay `abg_c4`.** The inventory item calls the export `abg_c4.useItem`.
+5. **Generated files are never edited by hand:**
+   - `shared/prop_layout.lua`, `shared/cable_paths.lua`, `shared/structures.lua`, `shared/slods.lua`, `shared/frac/*`;
+   - `client/frac/*`;
+   - everything in `stream/`.
+
+   They are written by the Python tools in `source/` (section 7).
+
+## 3. Files
+
+| File | Role |
+|---|---|
+| `fxmanifest.lua` | Load order: generated data → `config.lua` → `effects.lua` → `targets.lua` |
+| `shared/config.lua` | **Settings.** Language, item, admin group, limits, timer, defusing, restore time, sounds, texts (`Config.Texts.ar` / `.en`) |
+| `shared/effects.lua` | Explosion layers, fire/smoke particles, collapse dust/debris (`Config.Explosion`, `Config.Burn`, `Config.Collapse`) |
+| `shared/targets.lua` | `Config.Targets`. A loop at the end fills `coords`/`heading`/`roads` of buildings from `ABG_STRUCTURES` |
+| `server/main.lua` | Device state, plant/cut/pickup callbacks, detonation, the fall rules, restore timer, late-join snapshot, admin commands |
+| `client/carry.lua` | Item use (`exports('useItem')`): carry animation, aim ghost, placement, timer UI, calls `abg_c4:plant` |
+| `client/assembly.lua` | Builds the device from its part models (`ABG_PROP` offsets): display digits, lights, cables |
+| `client/world.lua` | Devices in the world, beeps, wire cutting (mouse ray onto `ABG_CABLE_PATHS`), explosions, fire/smoke, falling props, admin cameras, snapshot on join |
+| `client/structures.lua` | Buildings/bridges: spawns their collision object while standing, hides map models and plays baked chunk falls, dust, rubble, LOD swaps, traffic off on fallen roads |
+| `html/index.html` | NUI that only plays the sounds in `html/sounds` |
+| `stream/` | Device models; edited map collision (`struct/`); chunks (`frac/`); far block models (`slod/`); `.ytyp` files |
+
+## 4. Data flow
+
+```
+player uses item -> client/carry.lua -> lib.callback 'abg_c4:plant' {coords, rot, seconds}
+server: validate (timer range, cooldown, distance, limits, item) -> RemoveItem -> Bombs[id]
+        -> TriggerClientEvent('abg_c4:bombAdd', -1, public data)          (no correct wire inside)
+defuse: client/world.lua -> 'abg_c4:cut' (id, colour) -> server compares with b.correct -> 'defused' | 'wrong'
+timer ends (server thread, 100 ms): detonate(b)
+        for each target near: mark supports within supportRadius/supportHeight as broken
+        -> evaluate(t) decides the fall (tip | sink | span) or a baked chunk scenario (frac)
+        -> TriggerClientEvent('abg_c4:detonate', -1, {coords, host, falls, burns})
+clients: one "host" (nearest player) creates networked explosions; every client draws fire, smoke and the falls
+join / restart: client asks 'abg_c4:snapshot' -> devices, falls in progress (with elapsed time), burns
+```
+
+## 5. Fall rules (server/main.lua)
+
+- **Props / towers (no `collapse`)**
+  - Each support point is local `vec3` (x right, y forward, z up from the model origin).
+  - After support damage, the convex hull of the remaining supports is checked.
+  - If the centre of mass `com` is no longer inside it (with `margin`), the target tips over the nearest hull edge.
+- **`collapse = 'sink'`** (buildings)
+  - Falls when the centre of mass leaves the remaining supports, or when the share of lost supports reaches `critical`.
+  - Drops into its footprint by `drop`, leaning `tilt` degrees towards the broken side.
+- **`collapse = 'span'`** (bridges)
+  - The deck turns down around the intact support furthest from the broken ones.
+- **Pre-broken structures**
+  - Applies when `ABG_FRAC_BAKE[structure]` exists.
+  - `kind = 'zones'` (bridges): a device drops the deck zone it is on.
+  - Other kinds: the rule above picks the direction, and the closest baked scenario plays.
+  - `straightDown` is the share of lost supports at which the straight-down scenario wins.
+
+## 6. Common tasks
+
+### Change texts or language
+`shared/config.lua` → `Config.Language = 'en'` or edit `Config.Texts`. Add a language by adding a table with the same
+keys (`Config.Texts.fr = { ... }`).
+
+### Use another inventory (qb-inventory, qs-inventory, ESX default…)
+Only `server/main.lua` and the item definition touch the inventory:
+- plant: `exports.ox_inventory:Search(src, 'count', Config.Item)` and `RemoveItem(src, Config.Item, 1)`
+- pickup: `CanCarryItem` and `AddItem`
+- `c4give`: `AddItem`
+
+Replace those calls, and make the item's "use" call the client export `exports.abg_c4:useItem()`. For example, with
+QBCore: on the server, `QBCore.Functions.CreateUseableItem('abg_c4', function(src) TriggerClientEvent('abg_c4:use', src) end)`;
+on the client, a handler for that event that calls the same code as `exports('useItem')`. Remove `ox_inventory` from
+`dependencies` in `fxmanifest.lua`.
+
+### Police alert / dispatch / logs when a device is armed
+In `server/main.lua`, callback `abg_c4:plant`, after `Bombs[id] = b` you have `src`, `data.coords`, `secs` and
+`t` (the target, or nil). Call your dispatch export there. Detonation: function `detonate(b)`.
+
+### Allow only some jobs to plant
+In the `abg_c4:plant` callback (server side, before `RemoveItem`), check the player's job with your framework and
+`return false, 'failed'`. Do not do this only on the client.
+
+### Remove a target
+Delete its block in `shared/targets.lua`. The structure keeps its collision and simply cannot fall any more.
+The stream files can stay.
+
+### Add a new prop target (water tower, pylon, windmill, billboard on legs…)
+1. Find the map placement: model, exact position and heading of the map entity (not a point near it). The resource
+   hides the map copy with `CreateModelHide` at that position.
+   - In game: `GetClosestObjectOfType`, then `GetEntityCoords` and `GetEntityHeading`.
+   - Or with `source/tools/scan_targets.py` (Blender + Sollumz). Heading from its quaternion is `-2 * atan2(z, w)` in degrees.
+2. Measure the support points (feet) in local metres. `source/tools/legs2.py` prints the lowest vertices grouped into
+   feet, the height and the average point of a model.
+3. Add to `shared/targets.lua`:
+   ```lua
+   {
+       id = 'tower_new', label = 'My water tower', model = `prop_watertower04`,
+       coords = vec3(x, y, z), heading = 20.0,
+       supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
+       com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
+       -- optional: lods = { `model_lod` }, supportHeight = 14.0, margin = 0.25, fallAngle = 88.0
+   },
+   ```
+4. Test:
+   - `restart abg_c4`;
+   - `/c4tp tower_new`, `/c4fall tower_new`, `/c4reset tower_new`;
+   - then the real way: `/c4give`, place at a foot, wait.
+
+   Check that:
+   - the falling copy starts exactly in place;
+   - nothing stays standing, also from far away (LODs);
+   - `/c4reset` brings it back.
+
+### Add a new building or bridge (advanced)
+Map buildings are not props: their collision lives in the area's static collision files, so hiding the model leaves
+invisible walls. The pipeline (Blender 5.2 + Sollumz 2.9 Python libraries `szio`, `pymateria`; the game path is
+`GAME` at the top of `source/tools/structlib.py`):
+1. Add the structure to `source/tools/structures.json`:
+   - `id`, `parts` (map model names), `take_above`;
+   - optional `frac` settings (copy a similar existing entry).
+2. `blender -b --python source/tools/structbuild.py -- source/tools/structures.json <cache dir>`
+   - Cuts its collision out of the area files into `stream/struct/` (edited copies of game files, same names).
+   - Writes the collision object `abg_st_<id>.ydr`, `stream/abg_c4_structs.ytyp` and `shared/structures.lua`.
+3. `blender -b --python source/tools/fracbuild.py -- source/tools/structures.json <cache dir> <id>`
+   - Writes the chunks to `stream/frac/` and `shared/frac/<id>.lua`.
+4. `blender -b --python source/tools/fracbake.py -- source/tools/structures.json <cache dir> <id>`
+   - Bakes the falls into `client/frac/<id>.lua`.
+5. `blender -b --python source/tools/slodcut.py -- source/tools/structures.json <cache dir>`
+   - Writes far block models without the structure (`stream/slod/`, `shared/slods.lua`).
+6. Add the target to `shared/targets.lua` with `structure = '<id>'` and supports placed from the review picture
+   `source/review/struct_<id>.png`.
+7. Restart the **game** (stream changes are not reloaded by a resource restart), then test as above.
+
+## 7. Known pitfalls (each one was hit and fixed during development)
+
+- **Collision embedded in a `.ydr` is ignored unless the archetype in the `.ytyp` names a physics dictionary.** An empty
+  `physics_dictionary` means the object has no collision: rays and players pass through. The tools write the model's
+  own name there (`structbuild.py`, `fracbuild.py`); `source/tools/physfix.py` patches existing `.ytyp` files.
+- Changing anything in `stream/` needs the game client restarted, not only `restart abg_c4`.
+- Restarting the resource while a fallen structure's chunks are spawned near you can crash the client. Run
+  `c4reset all`, move away, then restart.
+- Vanilla interior props (`v_res_*`, `v_corp_*`) do not load outside their interiors; use `prop_*` models for effects.
+- Some GTA particle effects show nothing when started looped or from far away; every effect name in `effects.lua`
+  was checked in game. Test a new one with `c4fall <id>` and the `c4watch` camera before keeping it.
+- The `stream/struct` files replace the game's own collision files of those areas. Another map resource that edits the
+  same files conflicts with this one (only one copy can win).
+- Night-light models (lit windows) cannot be swapped away (`Config.Collapse.swapNightSlods = false`).
+
+## 8. How to test a change
+
+1. `refresh` then `restart abg_c4` in the server console (or F8 as admin).
+2. Watch the server console for `[abg_c4]` errors.
+3. In game, as an admin:
+   - `c4give 3`, place a device, set 15 s, step back;
+   - for falls: `c4tp <id> 1`, place at the point, or `c4fall <id>` for a quick check;
+   - `c4reset all` afterwards.
+4. Test with a second, non-admin player that every `/c4...` command is refused.
