@@ -1,5 +1,9 @@
 # abg_c4 — C4 تفجير المباني والجسور | C4 that brings down buildings and bridges
 
+[![شاهد الشرح على يوتيوب | Watch the video](https://img.youtube.com/vi/wd7s87hCSsI/maxresdefault.jpg)](https://youtu.be/wd7s87hCSsI)
+
+**الشرح الكامل بالفيديو | Full video (English subtitles):** https://youtu.be/wd7s87hCSsI
+
 سكربت FiveM: جهاز C4 يحمله اللاعب بيديه، ويضعه على أي أرض أو جدار أو عمود، ويضبط المؤقت على شاشة الجهاز. اللاعبون الآخرون يقدرون يبطلونه بقص السلك الصحيح. وإذا انفجر بجانب مبنى أو جسر أو برج من الأهداف، ينهار بشكل واقعي مع غبار ونار ودخان.
 
 *English summary below.*
