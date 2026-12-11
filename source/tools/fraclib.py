@@ -100,18 +100,24 @@ def make_seeds(points_local, bvh, spec, rng):
     regions = spec.get("fixed", [])
     # passes: the moving part on its grid; then each fixed region on its own grid - a region may set "cell" (a narrow
     # pier needs small cells to get any, a long abutment or road end large ones, or it makes thousands)
+    # break bands (spec "bands", made by fracbuild.py around the edges of a bridge's falling zones): fine cells, so the
+    # edge that stays and the pieces that break off it are irregular; they win over the fixed regions and the main grid
+    bands = spec.get("bands", [])
     passes = [(spec["cell"], False, spec.get("zl"), None)]
     fcell = spec.get("fixed_cell", spec["cell"])
     for ri, r in enumerate(regions):
         passes.append((r.get("cell", fcell), True, r.get("zl", spec.get("fixed_zl")), ri))
+    for bi, b in enumerate(bands):
+        passes.append((b["cell"], False, None, ("band", bi)))
     for cell, want_fixed, zl, ri in passes:
         cell = np.array(cell, float)
         rlo, rhi = lo.copy(), hi.copy()
-        if ri is not None:                                   # only the region's own box (within the structure)
+        box = regions[ri] if isinstance(ri, int) else bands[ri[1]] if ri is not None else None
+        if box is not None:                                  # only the region's own box (within the structure)
             for ax, key in enumerate(("s", "w", "z")):
-                if key in regions[ri]:
-                    rlo[ax] = max(rlo[ax], regions[ri][key][0])
-                    rhi[ax] = min(rhi[ax], regions[ri][key][1])
+                if key in box:
+                    rlo[ax] = max(rlo[ax], box[key][0])
+                    rhi[ax] = min(rhi[ax], box[key][1])
             if np.any(rhi <= rlo):
                 continue
         n = np.maximum(1, np.ceil((rhi - rlo) / cell).astype(int))
@@ -125,19 +131,24 @@ def make_seeds(points_local, bvh, spec, rng):
                     q = start + cell * np.array([i, j, k]) + (rng.random(3) - 0.5) * cell * spec.get("jitter", 0.6)
                     if zl:
                         q[2] = zl[k] + (rng.random() - 0.5) * spec.get("zl_jitter", 0.6)
+                    in_band = any(in_region(q, b) for b in bands)
                     if ri is None:
-                        if any(in_region(q, r) for r in regions):
+                        if in_band or any(in_region(q, r) for r in regions):
                             continue
-                    elif not in_region(q, regions[ri]) or any(in_region(q, r) for r in regions[:ri]):
+                    elif isinstance(ri, tuple):
+                        if not in_region(q, bands[ri[1]]) or any(in_region(q, b) for b in bands[:ri[1]]):
+                            continue
+                    elif in_band or not in_region(q, regions[ri]) or any(in_region(q, r) for r in regions[:ri]):
                         continue
                     isfix = want_fixed
                     pl = q @ B                                   # frame -> local
                     hit = bvh.find_nearest(MV(pl))
-                    if hit[0] is None or hit[3] > (spec.get("near_m") or near):
+                    lim = box["near_m"] if box is not None and "near_m" in box else (spec.get("near_m") or near)
+                    if hit[0] is None or hit[3] > lim:
                         continue
                     seeds.append(pl)
                     fixed.append(isfix)
-                    reg.append(-1 if ri is None else ri)
+                    reg.append(-1 if ri is None else (-2 - ri[1]) if isinstance(ri, tuple) else ri)
     return np.array(seeds), np.array(fixed, bool), np.array(reg, int)
 
 

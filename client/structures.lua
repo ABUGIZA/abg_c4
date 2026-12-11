@@ -275,8 +275,14 @@ local NIGHT_STANDIN = `abg_empty_t`
 
 local function hideMap(s, on)
     for _, p in ipairs(s.parts) do
-        if on then CreateModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.model, true)
-        else RemoveModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.model, false) end
+        -- p.alt: the base model of a part an online map pack renamed (hei_id2_14_brga): hidden too, in case both stand
+        if on then
+            CreateModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.model, true)
+            if p.alt then CreateModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.alt, true) end
+        else
+            RemoveModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.model, false)
+            if p.alt then RemoveModelHide(p.pos.x, p.pos.y, p.pos.z, 1.0, p.alt, false) end
+        end
     end
     if not Config.Collapse.swapLods or (on and not LoadModel(LOD_STANDIN)) then return end
     for _, l in ipairs(s.lods) do
@@ -295,7 +301,7 @@ local function hideMap(s, on)
     -- further away the game draws merged models of the whole block (SLOD, the FIB tower from ~200 m on): they are
     -- swapped for copies without the structure (shared/slods.lua, source/tools/slodcut.py)
     for _, l in ipairs(ABG_SLODS and ABG_SLODS[SID_OF[s]] or {}) do
-        if not l.time or Config.Collapse.swapNightSlods then
+        if not l.zones and (not l.time or Config.Collapse.swapNightSlods) then   -- (zones: a bridge's, by its fallen zones)
             if on then
                 if LoadModel(l.swap) then CreateModelSwap(l.pos.x, l.pos.y, l.pos.z, 3.0, l.model, l.swap, false) end
             else
@@ -475,6 +481,14 @@ local Frac = {}            -- structure id -> { ents = { [chunk] = entity }, pla
 
 local function fracData(sid) return ABG_FRAC and ABG_FRAC[sid], ABG_FRAC_TRACKS and ABG_FRAC_TRACKS[sid] end
 
+-- every model of a chunk: its own, then its other texture sets (c[7], drawn by extra models without collision that
+-- move with it; one archetype has only one texture set)
+local function chunkModels(c)
+    local out = { c[1] }
+    for _, m in ipairs(c[7] or {}) do out[#out + 1] = m end
+    return out
+end
+
 local function slerp(a, b, u)
     local d = a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4]
     local bb = b
@@ -514,15 +528,18 @@ local function fracSpawn(t, s, sid)
     local st = Frac[sid]
     if st then return st end
     local fr = fracData(sid)
-    st = { ents = {}, played = {}, rec = { pieces = {}, rubble = {}, alive = true } }
+    st = { ents = {}, extras = {}, played = {}, rec = { pieces = {}, rubble = {}, alive = true } }
     Frac[sid] = st
     Down[sid] = st.rec
     -- all chunk models at once (one by one a big building waited a frame or more per chunk)
-    for _, c in ipairs(fr.chunks) do RequestModel(c[1]) end
+    for _, c in ipairs(fr.chunks) do for _, m in ipairs(chunkModels(c)) do RequestModel(m) end end
     local limit = GetGameTimer() + 8000
     while GetGameTimer() < limit do
         local all = true
-        for _, c in ipairs(fr.chunks) do if not HasModelLoaded(c[1]) then all = false break end end
+        for _, c in ipairs(fr.chunks) do
+            for _, m in ipairs(chunkModels(c)) do if not HasModelLoaded(m) then all = false break end end
+            if not all then break end
+        end
         if all then break end
         Wait(0)
     end
@@ -535,6 +552,15 @@ local function fracSpawn(t, s, sid)
             SetEntityInvincible(e, true)
             st.ents[i] = e
             st.rec.pieces[#st.rec.pieces + 1] = { e = e }
+        end
+        for _, m in ipairs(c[7] or {}) do
+            local x = spawnLocal(m, w, s.q)
+            if x then
+                SetEntityLodDist(x, t.chunkLod or 500)
+                SetEntityCollision(x, false, false)
+                st.extras[i] = st.extras[i] or {}
+                st.extras[i][#st.extras[i] + 1] = x
+            end
         end
     end
     hideMap(s, true)          -- after the chunks are there: no frame without the structure
@@ -562,6 +588,162 @@ local function fracPose(s, e, p, q)
     setPose(e, w, qmul(s.q, q))
 end
 
+local function qinv(q) return { -q[1], -q[2], -q[3], q[4] } end
+
+-- ---------------------------------------------------------------- a bridge's fallen zone (fr.zones, fr.props)
+
+-- the zones that come down in a scenario: those of its moving chunks
+local function fallenZones(fr, sc)
+    local out = {}
+    for i in pairs(sc) do
+        local c = type(i) == 'number' and fr.chunks[i]
+        if c and (c[6] or 0) > 0 then out[c[6]] = true end
+    end
+    return out
+end
+
+-- is world point p over a fallen zone, from `below` m under its deck to `above` m over it?
+local function overZone(s, fr, zones, p, below, above)
+    local Z = fr.zones
+    local l = qrot(qinv(s.q), p - s.origin)
+    if l.z < Z.deck - below or l.z > Z.deck + above then return false end
+    if math.abs(-l.x * Z.axis.y + l.y * Z.axis.x) > Z.width / 2 + 1.0 then return false end
+    local sv = l.x * Z.axis.x + l.y * Z.axis.y
+    for k in pairs(zones) do
+        local r = Z.list[k]
+        if r and sv >= r[1] and sv <= r[2] then return true end
+    end
+    return false
+end
+
+-- points along zone k at deck height (world), every `step` m
+local function zonePoints(s, fr, k, step)
+    local Z = fr.zones
+    local r = Z.list[k]
+    local n = math.max(1, math.ceil((r[2] - r[1]) / step))
+    local pts = {}
+    for i = 0, n do
+        local sv = r[1] + (r[2] - r[1]) * i / n
+        pts[#pts + 1] = s.origin + qrot(s.q, vec3(Z.axis.x * sv, Z.axis.y * sv, Z.deck))
+    end
+    return pts
+end
+
+-- no cars and no walkers over a fallen zone: road nodes off, walking paths off, navmesh blocked (people kept walking
+-- in the air over the gap, cars without physics far from a player drove across it - seen 11 Dec)
+local function zoneTraffic(st, s, fr, k, off)
+    local Z = fr.zones
+    st.blocks = st.blocks or {}
+    if off then
+        if st.trafficOff and st.trafficOff[k] then return end
+        st.trafficOff = st.trafficOff or {}
+        st.trafficOff[k] = true
+        local p = zonePoints(s, fr, k, 1e9)
+        local a, b = p[1], p[#p]
+        SetRoadsInAngledArea(a.x, a.y, a.z - 4.0, b.x, b.y, b.z + 6.0, Z.width + 4.0, false, false, false)
+        local lo = vec3(math.min(a.x, b.x) - Z.width / 2, math.min(a.y, b.y) - Z.width / 2, math.min(a.z, b.z) - 3.0)
+        local hi = vec3(math.max(a.x, b.x) + Z.width / 2, math.max(a.y, b.y) + Z.width / 2, math.max(a.z, b.z) + 4.0)
+        SetPedPathsInArea(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, false, 0)
+        local dir = qrot(s.q, Z.axis)
+        local heading = math.deg(math.atan(-dir.x, dir.y))
+        local pts = zonePoints(s, fr, k, 16.0)
+        for i = 1, #pts - 1 do
+            local c = (pts[i] + pts[i + 1]) / 2
+            local h = AddNavmeshBlockingObject(c.x, c.y, c.z, Z.width + 2.0, #(pts[i + 1] - pts[i]) + 1.0, 8.0, heading, false, 7)
+            if h and h ~= 0 then st.blocks[#st.blocks + 1] = h end
+        end
+    else
+        for kk in pairs(st.trafficOff or {}) do
+            local p = zonePoints(s, fr, kk, 1e9)
+            local a, b = p[1], p[#p]
+            SetRoadsBackToOriginalInAngledArea(a.x, a.y, a.z - 4.0, b.x, b.y, b.z + 6.0, Z.width + 4.0, false)
+            local lo = vec3(math.min(a.x, b.x) - Z.width / 2, math.min(a.y, b.y) - Z.width / 2, math.min(a.z, b.z) - 3.0)
+            local hi = vec3(math.max(a.x, b.x) + Z.width / 2, math.max(a.y, b.y) + Z.width / 2, math.max(a.z, b.z) + 4.0)
+            SetPedPathsBackToOriginal(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, false)
+        end
+        for _, h in ipairs(st.blocks) do if DoesNavmeshBlockingObjectExist(h) then RemoveNavmeshBlockingObject(h) end end
+        st.blocks, st.trafficOff = {}, nil
+    end
+end
+
+-- cars and people left in the air over a fallen zone fall: a car far from the players runs without physics on its
+-- road ("superdummy") and a walker far away on the navmesh, both carry on over the gap without it
+local SET_DISABLE_SUPERDUMMY_MODE = 0xB088E9A47AE6EDD5
+local function dropFromZone(s, fr, zones)
+    for _, v in ipairs(GetGamePool('CVehicle')) do
+        local m = GetEntityModel(v)
+        if not IsThisModelAHeli(m) and not IsThisModelAPlane(m) and NetworkHasControlOfEntity(v)
+            and overZone(s, fr, zones, GetEntityCoords(v), 2.5, 5.0) then
+            Citizen.InvokeNative(SET_DISABLE_SUPERDUMMY_MODE, v, true)
+            SetEntityDynamic(v, true)
+            ActivatePhysics(v)
+            local vel = GetEntityVelocity(v)
+            if vel.z > -1.0 then SetEntityVelocity(v, vel.x, vel.y, -1.0) end
+        end
+    end
+    for _, p in ipairs(GetGamePool('CPed')) do
+        if not IsPedAPlayer(p) and not IsPedInAnyVehicle(p, false) and not IsPedRagdoll(p) and NetworkHasControlOfEntity(p)
+            and overZone(s, fr, zones, GetEntityCoords(p), 2.5, 4.0) then
+            SetPedToRagdoll(p, 3000, 5000, 0, false, false, false)
+        end
+    end
+end
+
+-- fires the explosions lit on the deck burn on where it was: put out (the device's own fire follows the floor down,
+-- client/world.lua)
+local function fireOutOverZone(s, fr, zones)
+    for k in pairs(zones) do
+        for _, p in ipairs(zonePoints(s, fr, k, 10.0)) do StopFireInRange(p.x, p.y, p.z + 1.0, fr.zones.width / 2 + 3.0) end
+    end
+end
+
+-- loose map props on the falling chunks (lamps, electric boxes): hidden, a copy rides its chunk down
+local function takeZoneProps(st, s, fr, sc)
+    st.props = st.props or {}
+    for i, pr in ipairs(fr.props or {}) do
+        local tr = sc[pr[4]]
+        if tr and not st.props[i] then
+            local w = s.origin + qrot(s.q, pr[2])
+            CreateModelHideExcludingScriptObjects(w.x, w.y, w.z, 0.5, pr[1], true)   -- not the copy (same model, same spot)
+            local e = spawnLocal(pr[1], w, qmul(s.q, pr[3]))
+            if e then
+                visualOnly(e)
+                SetEntityLodDist(e, 400)
+                local p0, q0 = trackPose(tr, 0.0, 1)
+                local iq = qinv(q0)
+                st.props[i] = { e = e, ci = pr[4], at = w, model = pr[1], rp = qrot(iq, pr[2] - p0), rq = qmul(iq, pr[3]) }
+            else
+                st.props[i] = { at = w, model = pr[1] }
+            end
+        end
+    end
+end
+
+-- far block models of a bridge in zones: the copy without exactly the zones that are down (shared/slods.lua,
+-- zones = bit mask of them; 0 = none)
+local function zoneSlods(st, sid, mask)
+    st.slods = st.slods or {}
+    local list = ABG_SLODS and ABG_SLODS[sid] or {}
+    for _, l in ipairs(list) do
+        if l.zones and st.slods[l] and l.zones ~= mask then
+            RemoveModelSwap(l.pos.x, l.pos.y, l.pos.z, 3.0, l.model, l.swap, false)
+            st.slods[l] = nil
+        end
+    end
+    for _, l in ipairs(list) do
+        if l.zones and l.zones == mask and not st.slods[l] and LoadModel(l.swap) then
+            CreateModelSwap(l.pos.x, l.pos.y, l.pos.z, 3.0, l.model, l.swap, false)
+            st.slods[l] = true
+        end
+    end
+end
+
+local function poseProps(st, s, ci, p, q)
+    for _, pp in pairs(st.props or {}) do
+        if pp.e and pp.ci == ci then fracPose(s, pp.e, p + qrot(q, pp.rp), qmul(q, pp.rq)) end
+    end
+end
+
 -- f = { frac = scenario name, duration, elapsed } from the server
 function fracPlay(t, f, isHost)
     local sid = t.structure
@@ -574,11 +756,29 @@ function fracPlay(t, f, isHost)
     st.played[f.frac] = true
     local list = {}
     for i, tr in pairs(sc) do
-        if type(i) == 'number' and st.ents[i] then list[#list + 1] = { e = st.ents[i], tr = tr, cur = 1 } end
+        if type(i) == 'number' and st.ents[i] then list[#list + 1] = { i = i, e = st.ents[i], x = st.extras[i], tr = tr, cur = 1 } end
+    end
+    if fr.zones then
+        local zones = fallenZones(fr, sc)
+        st.zones = st.zones or {}
+        for k in pairs(zones) do
+            st.zones[k] = true
+            zoneTraffic(st, s, fr, k, true)
+        end
+        takeZoneProps(st, s, fr, sc)
+        st.downAt = GetGameTimer()
+        local mask = 0
+        for k in pairs(st.zones) do mask = mask | (1 << (k - 1)) end
+        zoneSlods(st, sid, mask)
     end
     local elapsed = (f.elapsed or 0) / 1000.0
     if elapsed >= sc.dur then
-        for _, c in ipairs(list) do local p, q = trackPose(c.tr, 1e9, c.cur) fracPose(s, c.e, p, q) end
+        for _, c in ipairs(list) do
+            local p, q = trackPose(c.tr, 1e9, c.cur)
+            fracPose(s, c.e, p, q)
+            for _, x in ipairs(c.x or {}) do fracPose(s, x, p, q) end
+            poseProps(st, s, c.i, p, q)
+        end
         return
     end
     local C = Config.Collapse
@@ -602,6 +802,8 @@ function fracPlay(t, f, isHost)
                 local p, q, i = trackPose(c.tr, tt, c.cur)
                 c.cur = i
                 fracPose(s, c.e, p, q)
+                for _, x in ipairs(c.x or {}) do fracPose(s, x, p, q) end
+                poseProps(st, s, c.i, p, q)
             end
             for k, im in ipairs(sc.impacts or {}) do
                 if not done[k] and tt >= im[1] then
@@ -639,7 +841,15 @@ function fracRestore(t)
     local st = Frac[sid]
     if not st then return false end
     for _, e in pairs(st.ents) do if DoesEntityExist(e) then DeleteEntity(e) end end
+    for _, xs in pairs(st.extras or {}) do for _, e in ipairs(xs) do if DoesEntityExist(e) then DeleteEntity(e) end end end
     for _, id in ipairs(st.interiors or {}) do DisableInterior(id, false) end
+    for _, pp in pairs(st.props or {}) do
+        if pp.e and DoesEntityExist(pp.e) then DeleteEntity(pp.e) end
+        RemoveModelHide(pp.at.x, pp.at.y, pp.at.z, 0.5, pp.model, false)
+    end
+    local s = structOf(t)
+    if s and ABG_FRAC[sid] and ABG_FRAC[sid].zones then zoneTraffic(st, s, ABG_FRAC[sid], nil, false) end
+    zoneSlods(st, sid, 0)
     for _, h in ipairs(t.hideModels or {}) do RemoveModelHide(h.at.x, h.at.y, h.at.z, h.r, h.model, false) end
     for _, h in ipairs(t.swapModels or {}) do RemoveModelSwap(h.at.x, h.at.y, h.at.z, 3.0, h.model, h.night and NIGHT_STANDIN or LOD_STANDIN, false) end
     for _, h in ipairs(st.rec.fx or {}) do if DoesParticleFxLoopedExist(h) then RemoveParticleFx(h, false) end end
@@ -660,15 +870,34 @@ CreateThread(function()
             if fr then
                 local near = #(pc - t.coords) < 300.0
                 if near and not held[sid] then
-                    for _, c in ipairs(fr.chunks) do RequestModel(c[1]) end
+                    for _, c in ipairs(fr.chunks) do for _, m in ipairs(chunkModels(c)) do RequestModel(m) end end
                     held[sid] = true
                 elseif not near and held[sid] and not Frac[sid] then
-                    for _, c in ipairs(fr.chunks) do SetModelAsNoLongerNeeded(c[1]) end
+                    for _, c in ipairs(fr.chunks) do for _, m in ipairs(chunkModels(c)) do SetModelAsNoLongerNeeded(m) end end
                     held[sid] = nil
                 end
             end
         end
         Wait(2000)
+    end
+end)
+
+-- while a bridge zone is down and this player is near: what is left in the air over it falls (every second), and
+-- for the first 90 s the explosions' fires there are put out
+CreateThread(function()
+    while true do
+        local pc = GetEntityCoords(PlayerPedId())
+        local any = false
+        for sid, st in pairs(Frac) do
+            local fr = ABG_FRAC and ABG_FRAC[sid]
+            local s = ABG_STRUCTURES and ABG_STRUCTURES[sid]
+            if fr and fr.zones and s and st.zones and next(st.zones) and #(pc - s.origin) < 300.0 then
+                any = true
+                dropFromZone(s, fr, st.zones)
+                if GetGameTimer() - (st.downAt or 0) < 90000 then fireOutOverZone(s, fr, st.zones) end
+            end
+        end
+        Wait(any and 1000 or 3000)
     end
 end)
 

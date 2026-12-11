@@ -368,12 +368,28 @@ end
 local function settleBurn(b)
     if b.settled or b.dist > 300.0 then return end
     b.settled = true
-    local c = groundUnder(b.raw)
+    -- (once it followed a fallen floor down it stays on what the ray found - the rubble is an object the ground test
+    -- does not see, and the ground under it would put the fire inside the pile)
+    local c = b.dropped and b.raw or groundUnder(b.raw)
     local sink = solidBelow(c, b.size)
     if #(c - b.coords) > 0.5 or sink ~= b.sink then
         stopLayers(b.smokeFx)
         stopLayers(b.fireFx)
         b.coords, b.sink = c, sink
+    end
+end
+
+-- the floor under a burning spot fell away (a bridge deck, broken chunks): the fire follows it down onto what is
+-- below now - the rubble or the ground - instead of burning in the air where the deck was (seen 11 Dec, Vinewood)
+local function dropBurn(b)
+    local c = b.coords
+    local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, c.z + 0.3, c.x, c.y, c.z - 90.0, 1 + 16, 0, 7)
+    local _, hit, at = GetShapeTestResult(h)
+    if (hit == 1 or hit == true) and c.z - at.z > 1.5 then
+        stopLayers(b.smokeFx)
+        stopLayers(b.fireFx)
+        b.raw = vec3(at.x, at.y, at.z + 0.1)
+        b.coords, b.settled, b.dropped = b.raw, false, true
     end
 end
 
@@ -430,6 +446,11 @@ CreateThread(function()
         end
         table.sort(active, function(x, y) return x.dist < y.dist end)
         for rank, b in ipairs(active) do
+            -- while what fell is still coming down, look for the floor again every second, later every 5 s
+            if b.dist <= 300.0 and now >= (b.nextDrop or 0) then
+                b.nextDrop = now + ((now - b.startAt < 30000) and 1000 or 5000)
+                dropBurn(b)
+            end
             settleBurn(b)
             local near = rank <= C.maxDrawn
             local drawSmoke = near and not b.noSmoke and b.dist <= C.smokeDistance

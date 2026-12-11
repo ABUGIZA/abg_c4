@@ -50,6 +50,19 @@ def bound_files_index(cache):
     return out
 
 
+DLC_PREFIXES = ("hei_", "lr_", "bkr_", "ex_", "imp_", "gr_", "ba_", "sm_", "xm_", "h4_", "tr_", "sf_")
+
+
+def copy_key(path):
+    """hi@hei_hw1_rd_9.ybn -> hi@hw1_rd_9.ybn: the base name of an online map pack's renamed copy."""
+    n = os.path.basename(path).lower()
+    pre, rest = (n.split("@", 1)[0] + "@", n.split("@", 1)[1]) if "@" in n else ("", n)
+    for p in DLC_PREFIXES:
+        if rest.startswith(p):
+            return pre + rest[len(p):]
+    return n
+
+
 def files_near(index, lo, hi, pad=2.0):
     return [p for p, (bl, bh) in index.items() if np.all(bl - pad <= hi) and np.all(bh + pad >= lo)]
 
@@ -237,11 +250,18 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     spec = json.load(open(argv[0]))
     # map areas to read: [archive, area folder] pairs (default: the north of the map, country_04)
-    cache = S.Cache(argv[1], spec.get("sources", [["x64t.rpf", "country_04"]]))
+    cache = S.Cache(argv[1], spec.get("sources", [["x64t.rpf", "country_04"]]), spec.get("game_dlc"))
     cache.ensure()
     ents = S.load_entities(cache)
     mats = S.material_names()
     index = bound_files_index(cache)
+    # every part must be there before anything is deleted: a missing one stopped a run half way on 11 Dec and left
+    # stream/struct with 16 of its 122 files (the map's own collision files of those areas gone with them)
+    for st in spec["structures"]:
+        for sel in st["parts"]:
+            e = S.find_entity(ents, sel["name"], sel.get("near") or st.get("near"))
+            if e is None or cache.drawable(e["name"]) is None:
+                raise SystemExit("missing %s in %s - nothing was changed" % (sel["name"], st["id"]))
     out_dir = RES / "stream" / "struct"
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in list(out_dir.glob("*.ybn")) + list(out_dir.glob("abg_st_*.ydr")):     # this tool's own output only
@@ -256,7 +276,7 @@ def main():
         parts, hide_only = [], []
         for sel in st["parts"]:
             e = S.find_entity(ents, sel["name"], sel.get("near") or st.get("near"))
-            ydr = cache.drawable(sel["name"])
+            ydr = cache.drawable(e["name"]) if e else None
             if e is None or ydr is None:
                 raise SystemExit("missing %s in %s" % (sel["name"], sid))
             # "hide_only": a model that mixes bits of the structure with ground details (decals around its foot): it is
@@ -283,7 +303,13 @@ def main():
         TL = T.reshape(-1, 3) @ np.array(M0inv)[:3, :3].T + np.array(M0inv)[:3, 3]
         llo, lhi = TL.min(0), TL.max(0)                        # the visual models' box in the structure's axes
         children, plo, phi, ncut = [], [], [], 0
-        for f in files_near(index, lo, hi):
+        seen_keys = set()
+        for f in sorted(files_near(index, lo, hi), key=lambda p: (copy_key(p) != os.path.basename(p).lower(), p)):
+            # an online map pack's renamed copy of a collision file (hei_hw1_rd_9 = hw1_rd_9, same polygons): cut too -
+            # which of the two the game loads is not known - but its polygons go into the collision object only once
+            key = copy_key(f)
+            dup = key in seen_keys
+            seen_keys.add(key)
             a = try_load_asset(f)
             kids = a.children if isinstance(a, AssetBoundComposite) else [a]
             for ci, k in enumerate(kids):
@@ -311,10 +337,33 @@ def main():
                         cl = Mi[:3, :3] @ c + Mi[:3, 3]
                         if np.all(cl[:2] >= llo[:2] - 0.3) and np.all(cl[:2] <= lhi[:2] + 0.3) and base_z + st["take_above"] < c[2] <= hi[2] + 1.0:
                             take.append(i)
+                gt = st.get("gap_take")
+                if gt and st.get("frac", {}).get("bake", {}).get("kind") == "zones":
+                    # a bridge in zones: everything that is not terrain inside a falling zone, across the deck and in
+                    # its height range, goes with the bridge. Polygons a little off its surfaces stayed in the map as
+                    # an invisible floor under the gap (San Andreas Ave: 16 large polygons 4 m under the deck, 11 Dec).
+                    Vw = S.child_world(k)
+                    Mi = np.array(M0inv)
+                    ax = np.array([st["frac"]["axis"][0], st["frac"]["axis"][1], 0.0])
+                    ax /= np.linalg.norm(ax)
+                    wv = np.array([-ax[1], ax[0], 0.0])
+                    pad = gt.get("pad", 0.5)
+                    have = set(take)
+                    for i, pr in enumerate(k.geometry_primitives):
+                        if i in have or S.is_terrain(mats[pr.material.material_index]):
+                            continue
+                        cl = Mi[:3, :3] @ Vw[list(pr.vertices)].mean(0) + Mi[:3, 3]
+                        sv, ww, zz = float(cl @ ax), float(cl @ wv), float(cl[2])
+                        if abs(ww) <= gt["w"] and gt["z"][0] <= zz <= gt["z"][1] and any(
+                                z0 + pad <= sv <= z1 - pad for z0, z1 in st["frac"]["bake"]["zones"]):
+                            take.append(i)
                 take = [i for i in take if i not in cuts.get(f, {}).get(ci, set())]
                 if not take:
                     continue
                 cuts.setdefault(f, {}).setdefault(ci, set()).update(take)
+                if dup:
+                    print("  cut %-32s child %d: %d / %d (copy)" % (os.path.relpath(f, cache.root), ci, len(take), len(k.geometry_primitives)))
+                    continue
                 g, l, h = local_child(k, take, M0inv)
                 g.composite_collision_type_flags = k.composite_collision_type_flags
                 g.composite_collision_include_flags = k.composite_collision_include_flags
@@ -374,7 +423,9 @@ def main():
              "        base = %.3f, box = { %s, %s }, proxy = %s," % (base_z, lua_v(llo), lua_v(lhi), ("`%s`" % name) if name else "nil"),
              "        parts = {"]
         for e, _ in parts:
-            L.append("            { model = `%s`, pos = %s, q = %s, r = %.1f }," % (e["name"], lua_v(e["pos"]), lua_q(e["q"]),
+            # alt: the base model of a part an online map pack renamed (hidden too: harmless where it is not)
+            alt = (" alt = `%s`," % copy_key(e["name"] + ".ydr")[:-4]) if copy_key(e["name"] + ".ydr")[:-4] != e["name"] else ""
+            L.append("            { model = `%s`,%s pos = %s, q = %s, r = %.1f }," % (e["name"], alt, lua_v(e["pos"]), lua_q(e["q"]),
                      float(np.linalg.norm(lhi - llo)) / 2))
         for e, _ in hide_only:
             L.append("            { model = `%s`, pos = %s, q = %s, r = %.1f, hide = true }," % (e["name"], lua_v(e["pos"]),

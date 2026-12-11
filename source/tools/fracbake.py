@@ -39,9 +39,10 @@ FPS = 30
 def read_chunks(sid):
     txt = (RES / "shared" / "frac" / ("%s.lua" % sid)).read_text()
     ch = []
-    for m in re.finditer(r"\{ `(\w+)`, vec3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\), (\d+), (\d+), ([\d.]+) \}", txt):
+    # { `model`, vec3(centre), mass, flags, radius[, zone[, { `extra models` }]] }
+    for m in re.finditer(r"\{ `(\w+)`, vec3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\), (\d+), (\d+), ([\d.]+)(?:, (\d+))?(?:, \{[^}]*\})? \}", txt):
         ch.append(dict(name=m.group(1), c=np.array([float(m.group(i)) for i in (2, 3, 4)]), m=float(m.group(5)),
-                       flags=int(m.group(6)), r=float(m.group(7))))
+                       flags=int(m.group(6)), r=float(m.group(7)), zone=None if m.group(8) is None else int(m.group(8))))
     contacts = [(int(a) - 1, int(b) - 1, float(c)) for a, b, c in re.findall(r"\{ (\d+), (\d+), ([\d.]+) \}", txt)]
     return ch, contacts
 
@@ -329,6 +330,40 @@ def simulate(chunks, hulls, ground, active, blast, opts):
         for fr, val in ((1, strength), (opts.get("blast_frames", 4), strength), (opts.get("blast_frames", 4) + 1, 0.0)):
             fe.field.strength = val
             fe.field.keyframe_insert("strength", frame=fr)
+    # pieces hanging from a broken edge: held on a hinge at the top of the face they broke along (the rebar there),
+    # they swing down until the limit (how far the bent steel lets them) instead of falling
+    for i, h in (opts.get("hinges") or {}).items():
+        if i not in objs:
+            continue
+        piv = MV(tuple(np.array(h["pivot"]) + np.array(h["out"]) * 0.12 - np.array([0.0, 0.0, 0.08])))
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=0.1)
+        ame = bpy.data.meshes.new("anchor%d" % i)
+        bm.to_mesh(ame)
+        bm.free()
+        anc = bpy.data.objects.new("anchor%d" % i, ame)
+        anc.location = piv
+        col.objects.link(anc)
+        rb_add([anc], "PASSIVE")
+        anc.rigid_body.collision_collections = [k == 19 for k in range(20)]   # touches nothing
+        e = bpy.data.objects.new("h%d" % i, None)
+        e.location = piv
+        e.rotation_mode = "QUATERNION"
+        e.rotation_quaternion = MV(tuple(h["axis"])).to_track_quat("Z", "Y")
+        col.objects.link(e)
+        with bpy.context.temp_override(scene=sc, object=e, active_object=e, selected_objects=[e], view_layer=bpy.context.view_layer):
+            bpy.ops.rigidbody.constraint_add(type="HINGE")
+        rc = e.rigid_body_constraint
+        rc.object1, rc.object2 = objs[i], anc
+        rc.use_limit_ang_z = True
+        lim = math.radians(h.get("max", 60.0))
+        rc.limit_ang_z_lower, rc.limit_ang_z_upper = -lim, lim
+        rc.disable_collisions = True
+        objs[i].rigid_body.angular_damping = 0.7
+        # its lower edge turns into the edge it hangs from (crushed concrete): they ignore each other
+        for j in list(objs):
+            if j != i and j not in active and np.linalg.norm(chunks[i]["c"] - chunks[j]["c"]) < chunks[i]["r"] + chunks[j]["r"] + 0.5:
+                overl.add((min(i, j), max(i, j)))
     for a, b in overl:
         if a not in objs or b not in objs:
             continue
@@ -457,16 +492,29 @@ def bake_structure(st, ents, cache):
     axis = frame_dir(fs)
     scen = []                                         # (name, active set, blast, extra opts, meta)
     kind = bk["kind"]
+    hinges = {}
     if kind == "zones":
+        # pieces that hang from a broken edge (fracbuild.py: "break" settings) and where they are held
+        hp = Path(cache.root) / ("frac_hinges_%s.json" % sid)
+        hmeta = json.loads(hp.read_text()) if hp.exists() else {}
+        hrng = np.random.default_rng(5)
+        for i, c in enumerate(chunks):
+            if c["name"] in hmeta and (c["flags"] & 4):
+                hinges[i] = dict(hmeta[c["name"]], max=float(35 + 50 * hrng.random()))
         for zi, (s0, s1) in enumerate(bk["zones"]):
-            act = {i for i, c in enumerate(chunks) if not (c["flags"] & 1) and s0 <= float(np.dot(c["c"], axis)) < s1}
+            if any(c["zone"] is not None for c in chunks):
+                # the chunks name the zone they fall with (a ragged edge: not just the centre's side of the line)
+                act = {i for i, c in enumerate(chunks) if not (c["flags"] & 1) and c["zone"] == zi + 1}
+            else:
+                act = {i for i, c in enumerate(chunks) if not (c["flags"] & 1) and s0 <= float(np.dot(c["c"], axis)) < s1}
             mid = (s0 + s1) / 2
             # blast at the deck top in the middle of the zone
             near = [c["c"] for i, c in enumerate(chunks) if i in act]
             top = max(p[2] for p in near) if near else hi[2]
             ctr = np.mean(near, 0) if near else axis * mid
             bp = np.array([ctr[0], ctr[1], top])
-            scen.append(("z%d" % (zi + 1), act, (bp, bk.get("blast_radius", 6.0), bk.get("blast_speed", 7.0)), {}, dict(s0=s0, s1=s1)))
+            scen.append(("z%d" % (zi + 1), act, (bp, bk.get("blast_radius", 6.0), bk.get("blast_speed", 7.0)),
+                         dict(hinges={i: h for i, h in hinges.items() if i in act}), dict(s0=s0, s1=s1)))
     elif kind in ("collapse", "tip"):
         dirs = bk.get("dirs", ["c", "+x", "-x", "+y", "-y"])
         if kind == "tip" and isinstance(dirs, int):
@@ -561,7 +609,7 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     spec = json.load(open(argv[0]))
     only = set(argv[2:])
-    cache = S.Cache(argv[1], spec.get("sources", [["x64t.rpf", "country_04"]]))
+    cache = S.Cache(argv[1], spec.get("sources", [["x64t.rpf", "country_04"]]), spec.get("game_dlc"))
     ents = S.load_entities(cache)
     for st in spec["structures"]:
         if "frac" in st and "bake" in st["frac"] and (not only or st["id"] in only):

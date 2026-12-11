@@ -604,7 +604,8 @@ lib.addCommand('c4fall', {
         local sc = fb.scenarios[math.floor(args.support or 0)] or fb.scenarios[math.ceil(#fb.scenarios / 2)]
         if Fallen[t.id] and Fallen[t.id].frac[sc.name] then return end
         local ft = fracFall(t, sc, nil)
-        local blast = toWorld(t, fb.axis * ((sc.s0 + sc.s1) / 2)) + vec3(0.0, 0.0, 3.0)
+        -- on the deck in the middle of the zone (deckZ: the deck's height over the structure's origin)
+        local blast = toWorld(t, fb.axis * ((sc.s0 + sc.s1) / 2)) + vec3(0.0, 0.0, (t.deckZ or 2.5) + 0.5)
         local burns = {}
         if args.clean ~= 1 then addBurn(burns, blast, true, 0) end
         TriggerClientEvent('abg_c4:detonate', -1, {

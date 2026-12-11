@@ -51,6 +51,105 @@ def vec(s):
     return np.array([float(v) for v in s.split(",")])
 
 
+def zone_volume(st_spec):
+    """A bridge in zones: (axis, half width, lowest falling height, [(s0, s1), ...]) in its local frame."""
+    fs = st_spec["frac"]
+    ax = np.array([fs["axis"][0], fs["axis"][1], 0.0])
+    ax /= np.linalg.norm(ax)
+    half = float((st_spec.get("gap_take") or {}).get("w") or abs(fs.get("clip", {}).get("w", [-15.0, 15.0])[1])) + 2.0
+    zlo = max([f["z"][1] for f in fs.get("fixed", []) if set(f) == {"z"}] or [-999.0])
+    return ax, half, zlo, [tuple(z) for z in fs["bake"]["zones"]]
+
+
+def clip_zone(g, M, origin, R, ax, half, zlo, ranges):
+    """Cut the parts of a far model's geometry that lie over the given zone ranges (local frame of the bridge):
+    triangles crossing a zone end are split there (a far model's bridge deck can be one long triangle), the pieces
+    over a zone, across the deck and above the lowest falling height, go. -> number of triangles cut (or split)."""
+    vb = g.vertex_buffer
+    P = np.asarray(vb["Position"], dtype=np.float64)
+    I = np.asarray(g.index_buffer).reshape(-1, 3)
+    W = P @ M[:3, :3].T + M[:3, 3]
+    L = (W - origin) @ R
+    S_ = L @ ax
+    wv = np.array([-ax[1], ax[0], 0.0])
+    Wd = L @ wv
+    cuts = sorted({c for r in ranges for c in r})
+    rows = [vb[i] for i in range(len(vb))]
+    new_rows = []
+
+    def lerp(a, b, u):
+        r = np.zeros(1, dtype=vb.dtype)[0]
+        for name in vb.dtype.names:
+            x = np.asarray(rows_all(a)[name], dtype=np.float64) * (1 - u) + np.asarray(rows_all(b)[name], dtype=np.float64) * u
+            r[name] = np.round(x) if np.issubdtype(vb.dtype[name].base, np.integer) else x
+        return r
+
+    def rows_all(i):
+        return rows[i] if i < len(rows) else new_rows[i - len(rows)]
+    s_of = list(S_)
+    w_of, z_of = list(Wd), list(L[:, 2])
+
+    def add(a, b, u):
+        new_rows.append(lerp(a, b, u))
+        s_of.append(s_of[a] * (1 - u) + s_of[b] * u)
+        w_of.append(w_of[a] * (1 - u) + w_of[b] * u)
+        z_of.append(z_of[a] * (1 - u) + z_of[b] * u)
+        return len(rows) + len(new_rows) - 1
+
+    def inside(poly):
+        sc = np.mean([s_of[i] for i in poly])
+        wc = np.mean([w_of[i] for i in poly])
+        zc = np.mean([z_of[i] for i in poly])
+        return abs(wc) <= half and zc >= zlo and any(s0 <= sc <= s1 for s0, s1 in ranges)
+    out, n_cut = [], 0
+    for tri in I:
+        tri = [int(v) for v in tri]
+        ss = [s_of[i] for i in tri]
+        if max(abs(w_of[i]) for i in tri) > half + 50 or max(z_of[i] for i in tri) < zlo or \
+                not any(max(ss) >= s0 and min(ss) <= s1 for s0, s1 in ranges):
+            out.append(tri)
+            continue
+        polys = [tri]
+        for c in cuts:                               # split at every zone end the triangle crosses
+            nxt = []
+            for poly in polys:
+                sv = [s_of[i] - c for i in poly]
+                if min(sv) >= -1e-6 or max(sv) <= 1e-6:
+                    nxt.append(poly)
+                    continue
+                a_side, b_side = [], []
+                for k in range(len(poly)):
+                    i, j = poly[k], poly[(k + 1) % len(poly)]
+                    si, sj = sv[k], sv[(k + 1) % len(poly)]
+                    (a_side if si < 0 else b_side).append(i)
+                    if (si < 0) != (sj < 0):
+                        m = add(i, j, si / (si - sj))
+                        a_side.append(m)
+                        b_side.append(m)
+                nxt += [p for p in (a_side, b_side) if len(p) >= 3]
+            polys = nxt
+        if len(polys) == 1 and not inside(polys[0]) and polys[0] == tri:
+            out.append(tri)
+            continue
+        n_cut += 1
+        for poly in polys:
+            if not inside(poly):
+                out += [[poly[0], poly[k], poly[k + 1]] for k in range(1, len(poly) - 1)]
+    if not n_cut:
+        return 0
+    if new_rows:
+        nb = np.zeros(len(rows) + len(new_rows), dtype=vb.dtype)
+        nb[:len(rows)] = vb
+        for k, r in enumerate(new_rows):
+            nb[len(rows) + k] = r
+        g.vertex_buffer = nb
+    dt = np.asarray(g.index_buffer).dtype
+    if len(rows) + len(new_rows) > 65535 and dt.itemsize < 4:
+        dt = np.uint32
+    g.index_buffer = np.array(out, dtype=dt).reshape(-1) if out else np.zeros(0, dtype=dt)
+    return n_cut
+
+
 def read_structures():
     """shared/structures.lua -> {sid: dict(origin, q (w, x, y, z), base, lo, hi, lods [(name, pos, emissive)])}."""
     txt = (RES / "shared" / "structures.lua").read_text(encoding="utf-8")
@@ -67,10 +166,73 @@ def read_structures():
     return out
 
 
+def far_drawable(e, archs, ydd, cache):
+    ar = archs.get(e["name"])
+    if ar is None:
+        return None, None, None
+    if ar.asset_type == ArchetypeAssetType.DRAWABLE_DICTIONARY:
+        dd = ydd(str(ar.drawable_dictionary).lower())
+        want = "hash_%08X" % joaat(e["name"])
+        d = None if dd is None else next((v for k, v in dd.drawables.items() if str(k).lower() in (want.lower(), e["name"])), None)
+        return ar, d, str(ar.drawable_dictionary) + ".ydd"
+    f = cache.drawable(str(ar.asset_name or e["name"]).lower())
+    return ar, (try_load_asset(f) if f else None), str(ar.asset_name) + ".ydr"
+
+
+def zone_slods(sid, st, sp, R, ents, parent_of, archs, ydd, cache, out_dir, new_archs):
+    """Block models above a bridge in zones: one cut copy per set of fallen zones (zones = bit mask)."""
+    ax, half, zlo, zones = zone_volume(sp)
+    starts = []
+    for name, pos, _ in st["lods"]:
+        le = min((e for e in ents if e["name"] == name), key=lambda e: np.linalg.norm(np.array(e["pos"]) - pos), default=None)
+        if le is not None and np.linalg.norm(np.array(le["pos"]) - pos) <= 1.0:
+            starts.append(le)
+    slods, seen = [], set()
+    for le in starts:
+        p = parent_of(le)
+        while p is not None:
+            if (p["ymap"], p["index"]) not in seen:
+                seen.add((p["ymap"], p["index"]))
+                slods.append(p)
+            p = parent_of(p)
+    entries = []
+    for k, e in enumerate(slods):
+        ar, d0, src = far_drawable(e, archs, ydd, cache)
+        if d0 is None:
+            print("  %s: slod %s: drawable not found (%s)" % (sid, e["name"], src))
+            continue
+        M = np.array(S.entity_matrix(e))
+        time = ar.type == ArchetypeType.TIME
+        for mask in range(1, 2 ** len(zones)):
+            ranges = [z for i, z in enumerate(zones) if mask & (1 << i)]
+            d = copy.deepcopy(d0)
+            cut = 0
+            for lod, models in list((d.models or {}).items()):
+                for m in models:
+                    for g in m.geometries:
+                        cut += clip_zone(g, M, st["origin"], R, ax, half, zlo, ranges)
+                    m.geometries = [g for g in m.geometries if len(np.asarray(g.index_buffer))]
+                d.models[lod] = [m for m in models if m.geometries]
+                if not d.models[lod]:
+                    del d.models[lod]
+            print("SLOD %s zones %d: %s (level %d, %s%s): %d triangles cut" % (sid, mask, e["name"], e["lod_level"], src,
+                                                                              ", night lights" if time else "", cut))
+            if not cut or time:
+                continue
+            new = "abg_sl_%s_%d_z%d" % (sid, k, mask)
+            save_asset(d, TARGET, out_dir, new)
+            new_archs.append(Archetype(new, ar.type, ar.flags, ar.lod_dist, ar.special_attribute, ar.hd_texture_dist,
+                                       ar.texture_dictionary, "", "", "", ar.bb_min, ar.bb_max, ar.bs_center, ar.bs_radius, new,
+                                       ArchetypeAssetType.DRAWABLE, [], time_flags=getattr(ar, "time_flags", 0)))
+            entries.append("{ model = `%s`, pos = vec3(%.3f, %.3f, %.3f), swap = `%s`, zones = %d }" % (
+                e["name"], e["pos"][0], e["pos"][1], e["pos"][2], new, mask))
+    return ("    %s = { %s }," % (sid, ", ".join(entries))) if entries else ""
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     spec = json.load(open(argv[0]))
-    cache = S.Cache(argv[1], spec["sources"])
+    cache = S.Cache(argv[1], spec["sources"], spec.get("game_dlc"))
     cache.ensure()
     ents = S.load_entities(cache)
     by_key = {(e["ymap"], e["index"]): e for e in ents}
@@ -96,7 +258,9 @@ def main():
         return None
 
     archs = {}
-    for f in glob.glob(os.path.join(glob.escape(cache.root), "*", "*.ytyp")):
+    # (the online map packs' archetype files first: they define the far models the game uses online)
+    for f in sorted(glob.glob(os.path.join(glob.escape(cache.root), "*", "*.ytyp")),
+                    key=lambda f: (not os.path.basename(f).startswith(("hei_", "lr_", "bkr_")), f)):
         try:
             a = try_load_asset(f)
         except Exception:
@@ -120,12 +284,16 @@ def main():
     for old in out_dir.glob("abg_sl_*.ydr"):
         old.unlink()
     new_archs, lua = [], []
+    spec_by_id = {s["id"]: s for s in spec["structures"]}
     for sid, st in read_structures().items():
-        bake = RES / "shared" / "frac" / ("%s_bake.lua" % sid)
-        if bake.exists() and re.search(r"kind = 'zones'", bake.read_text(encoding="utf-8")):
-            print("  %s: bridge in zones (one part falls): its far models stay" % sid)
-            continue
         R = np.array(Quaternion(st["q"]).to_matrix())            # local -> world
+        sp = spec_by_id.get(sid, {})
+        if sp.get("frac", {}).get("bake", {}).get("kind") == "zones":
+            # a bridge in zones: only a zone falls, the ends stay. Its block models get a copy for every set of fallen
+            # zones (steel bridge: west, east, both), each without those zones only; the client swaps in the one that
+            # matches (from far away the whole bridge stood again over the gap - 11 Dec)
+            lua.append(zone_slods(sid, st, sp, R, ents, parent_of, archs, ydd, cache, out_dir, new_archs))
+            continue
         lo, hi = st["lo"] - MARGIN, st["hi"] + MARGIN
         hi[2] += ABOVE              # (signs and lights on the roof stick out of the collision box: the FIB logo)
         slods, seen = [], set()
@@ -222,6 +390,7 @@ def main():
             entries.append("{ model = `%s`, pos = vec3(%.3f, %.3f, %.3f), swap = `abg_empty` }" % (e["name"], *e["pos"]))
         if entries:
             lua.append("    %s = { %s }," % (sid, ", ".join(entries)))
+    lua = [x for x in lua if x]
     # an empty night-light model: stand-in for the night-light far models of the structures (lit windows). A day model
     # (abg_empty) in their place crashed the game; this one is of the same kind (time archetype, all hours)
     import shutil

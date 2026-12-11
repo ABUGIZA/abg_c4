@@ -187,7 +187,47 @@ invisible walls. The pipeline (Blender 5.2 + Sollumz 2.9 Python libraries `szio`
   (`{"z": [-99, -6]}`) as fixed. Ground overlays and decals under a bridge must be excluded (`exclude`), or
   `structbuild.py` cuts the ground under it into the bridge's collision. Per target, `zonePad` widens a zone
   (a device on a centre pier then drops both spans) and `endReach` is how far from a zone a device still drops it.
-- After adding a zone bridge, run `slodcut.py` again **after** `fracbake.py`: it skips bridges whose bake says `zones`.
+- **The tools must read the map the server's game build really uses, not the base archives.** `structures.json`
+  `game_dlc` names the newest online pack of the server's build (`mp2024_01` for `sv_enforceGameBuild 3258`);
+  `structlib.Cache` then lays over its extracted base files, once, what that build mounts (`source/tools/mapfiles.py`):
+  the patch packs that overlay base archives (patchday1ng's `id2_rd.rpf`: same file names, other polygons - its
+  `ma@id2_rd_*` files are even renumbered) and the online map packs' changesets (`GROUP_MAP`: heist, lowrider, biker),
+  with update.rpf's `dlc_patch/<pack>/` copies. FiveM keeps the build's own update.rpf in
+  `%LOCALAPPDATA%/FiveM/FiveM.app/data/game-storage` (`update+update.rpf_<hash>`); its `dlclist.xml` says which packs count.
+  An online pack's `.ymap` set replaces the area's own (`keys.json` in the cache records which file stands for which).
+  Until 11 Dec the tools read the base files only: San Andreas Ave's bridge is `hei_id2_14_brga` online (the base model
+  was hidden, the heist one stayed standing over the gap), and edited collision files built from base versions replaced
+  the patched ones in game. A part renamed online is named so in `structures.json` (or found by `find_entity` under its
+  prefix); `shared/structures.lua` then gives the base name as `alt` and the client hides both.
+- **Online packs keep renamed copies of collision files** (`hei_hw1_rd_9.ybn` = `hw1_rd_9.ybn`, same polygons). Which of
+  the two the game loads is not certain, so `structbuild.py` cuts every copy and streams them all; a copy's polygons go
+  into the collision object only once (`copy_key`).
+- **Loose props on a zone** (street lamps, electric boxes, cones) are listed in `shared/frac/<id>.lua` (`props`, with the
+  chunk under each): when the zone falls they are hidden and a copy rides that chunk down. `zones` there (axis, deck,
+  width, ranges) lets the client turn off the roads and walking paths over a fallen zone (navmesh blocking boxes, at most
+  32 in the game), wake up cars and people left in the air over it (cars far from players run without physics and
+  carried on over the gap) and put out the explosions' fires there.
+- **Far models of a zone bridge**: `slodcut.py` writes a copy of each block model above it for every set of fallen zones
+  (`zones` = bit mask in `shared/slods.lua`; the steel bridge has west, east and both), the triangles split at the zone
+  ends. Run it after `structbuild.py` and `fracbake.py`.
+- **One archetype has one texture set (txd).** A chunk cut from several map models (a bridge and the road on it) gets
+  one extra model per other texture set (`abg_fr_<short>_<n>_t1`…, no collision), listed as the 7th field of its entry in
+  `shared/frac/<id>.lua`; `client/structures.lua` spawns and moves them with the chunk. With one model per chunk the
+  road showed a flat beige surface with dark patches (its textures were missing).
+  Better, and used by the zone bridges: `frac.own_txd = {"parent": <map set>, "merge": [<other sets>]}` gives the
+  structure one texture set of its own (`stream/frac/abg_fr_<short>_tx.ytd`) whose parent is the road's set
+  (`gtxd.meta` at the root, `data_file 'GTXD_PARENTING_DATA'`). It holds the textures of the "merge" sets and of
+  their parents that the parent's chain lacks; the chains come from the game's `gtxd.ymt`
+  (`x64g.rpf/levels/gta5/generic/gtxd.rpf`, e.g. hw1_10 -> hwblockfwymp -> hollywoodrd -> citynorthrd -> globalroads).
+  Every chunk is then one model (the steel bridge had 674 extra models). The build prints what it found nowhere.
+- **The texture index (`txd_index.pkl` in the cache) must be rebuilt when an area is added** (`structlib.Cache.ensure`
+  now drops it). A stale index made every model of the new area point at a texture set named after itself.
+- **Broken edges** (`frac.break`, zone bridges): fine cells in a band around each zone edge; some of them stay as
+  teeth (`teeth`), some outside the zone fall with it (`bite`), deck pieces next to what stays hang on a hinge in the
+  bake (`hang`, `hang_z`), and rebar is generated on the faces between what stays and what falls (`rebar`: height range
+  of the concrete, spacing, length, radius; embedded 64 px rust texture `abg_rebar_d`). `cap_parts` names the models
+  whose texture a broken face takes (the concrete, not the asphalt or a decal). Each chunk entry names the zone it falls
+  with (6th field, 0 = stays); `fracbake.py` uses it instead of the chunk centre.
 
 ## 8. How to test a change
 

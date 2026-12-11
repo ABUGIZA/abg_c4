@@ -35,12 +35,13 @@ Config.Burn = {
         { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 2.6, offset = vec3(0.0, 0.0, 0.0) },
     },
     fire = {                           -- low flames without their own smoke. life = part of the fire time it lasts
-        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.7, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
-        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.5, offset = vec3(-1.2, 0.8, 0.0), life = 0.6 },
+        -- (11 Dec: the owner asked for less fire and the same smoke - these were 0.7 and 0.5)
+        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.4, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
+        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.28, offset = vec3(-1.2, 0.8, 0.0), life = 0.6 },
     },
     plain = { fire = 75, smoke = 180, size = 1.0 },       -- seconds; size multiplies every scale and offset
     target = { fire = 180, smoke = 420, size = 1.35 },    -- a structure fell
-    glow = { range = 24.0, intensity = 7.0 },             -- flickering orange light while it burns
+    glow = { range = 18.0, intensity = 4.5 },             -- flickering orange light while it burns
     sound = { file = 'fire.ogg', range = 45.0, volume = 0.75 },   -- real recorded fire loop (CREDITS.md)
     smokeDistance = 6000.0,            -- the smoke is drawn up to this distance (checked at 500 m, 2 km and 5 km)
     fireDistance = 400.0,              -- flames, glow and fire sound only this close

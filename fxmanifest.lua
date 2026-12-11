@@ -42,8 +42,10 @@ files {
     'stream/abg_c4_structs.ytyp',
     'stream/abg_c4_frac.ytyp',
     'stream/abg_c4_slods.ytyp',
+    'gtxd.meta',
 }
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_props.ytyp'     -- the device model
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_structs.ytyp'   -- collision objects of the buildings and bridges (stream/struct)
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_frac.ytyp'      -- chunks of the structures (stream/frac)
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_slods.ytyp'     -- far block models without the fallen structure (stream/slod)
+data_file 'GTXD_PARENTING_DATA' 'gtxd.meta'                 -- generated: each bridge's own texture set takes the rest from the map's road set

@@ -27,8 +27,10 @@ class Cache:
     """Extracts files of map areas into `root` on first use. sources = [(archive, area folder), ...], e.g.
     ("x64t.rpf", "country_04") for the north of the map or ("x64k.rpf", "scentral_01") for South Los Santos."""
 
-    def __init__(self, root, sources=(("x64t.rpf", "country_04"),)):
-        self.root, self.sources = root, [tuple(s) for s in sources]
+    def __init__(self, root, sources=(("x64t.rpf", "country_04"),), game_dlc=None):
+        """game_dlc: the newest online pack of the server's game build ("mp2024_01" for 3258, structures.json
+        "game_dlc"): the patches and online map packs of that build are laid over the base files (mapfiles.py)."""
+        self.root, self.sources, self.game_dlc = root, [tuple(s) for s in sources], game_dlc
         os.makedirs(root, exist_ok=True)
 
     def _extract(self, want, sources=None):
@@ -60,9 +62,67 @@ class Cache:
             self._extract(lambda a, n: n.endswith((".ymap", ".ybn", ".ytyp")), new)
             for s in new:
                 open(self._mark(*s), "w").write("ok")
-            for f in ("entities.pkl", "ybn_boxes.pkl"):
+            # (txd_index.pkl too: kept from before an area was added, every model of the new area pointed at a texture
+            # set named after itself, which does not exist - the Vinewood bridge's chunks showed no road, 11 Dec)
+            for f in ("entities.pkl", "ybn_boxes.pkl", "txd_index.pkl"):
                 if os.path.exists(os.path.join(self.root, f)):
                     os.remove(os.path.join(self.root, f))
+        if self.game_dlc:
+            self.apply_layers(bool(new))
+
+    def apply_layers(self, again=False):
+        """Lay the build's patches and online map packs over the extracted base files (once; again after new areas):
+        every file of each archive in the order the game mounts them - a same-named file replaces the earlier one
+        (the effective version of a collision file or model), renamed ones (hei_id2_14_0.ybn) are added. An online
+        pack's .ymap set replaces the area's own: a new hei_x.ymap takes the place of x.ymap (keys.json keeps which
+        file stands for which original name, so a later pack's lr_x.ymap replaces hei_x.ymap)."""
+        import json
+        import mapfiles
+        regions = sorted({r for _, r in self.sources})
+        mark = os.path.join(self.root, ".layers_%s" % self.game_dlc)
+        if os.path.exists(mark) and not again:
+            return
+        upd = mapfiles.find_update(GAME, self.game_dlc)
+        L = mapfiles.layers(GAME, upd, regions)
+        kp = os.path.join(self.root, "keys.json")
+        keys = json.load(open(kp)) if os.path.exists(kp) else {}
+        opened = {}
+        n_files = 0
+        for lay in L:
+            if lay["top"] not in opened:
+                # (the archive name keys its encryption: FiveM keeps update.rpf as "update+update.rpf_<hash>")
+                opened[lay["top"]] = PackFile.import_rpf(lay["top"], os.path.basename(lay["top"]).split("+")[-1].split(".rpf")[0] + ".rpf")
+            e = mapfiles.entry(opened[lay["top"]], lay["inner"])
+            if e is None or not isinstance(e, PackFileEntryArchive):
+                print("  layer missing:", lay["pack"], lay["inner"])
+                continue
+            d = os.path.join(self.root, lay["area"])
+            os.makedirs(d, exist_ok=True)
+            ak = keys.setdefault(lay["area"], {})
+            for se in e.archive.entries:
+                if isinstance(se, PackFileEntryArchive):
+                    continue
+                n = os.path.basename(str(se.path)).lower()
+                if "." not in n or n.startswith("."):
+                    continue
+                if lay["meta_replace"] and n.endswith(".ymap"):
+                    have = {f: ak.get(f, f) for f in os.listdir(d) if f.endswith(".ymap")}
+                    match = [(len(k), f, k) for f, k in have.items() if f != n and (n == k or n.endswith("_" + k))]
+                    if match:
+                        _, old, k = max(match)
+                        os.remove(os.path.join(d, old))
+                        ak.pop(old, None)
+                        ak[n] = k
+                with open(os.path.join(d, n), "wb") as f:
+                    se.export(f)
+                n_files += 1
+            print("  layer %-12s %-24s %s" % (lay["pack"], lay["area"], "(replaces the area's .ymap set)" if lay["meta_replace"] else ""))
+        json.dump(keys, open(kp, "w"), indent=0)
+        for f in ("entities.pkl", "ybn_boxes.pkl", "txd_index.pkl"):
+            if os.path.exists(os.path.join(self.root, f)):
+                os.remove(os.path.join(self.root, f))
+        open(mark, "w").write("%d layers, %d files, update %s" % (len(L), n_files, os.path.basename(upd[0])))
+        print("map layers of %s: %d archives, %d files" % (self.game_dlc, len(L), n_files))
 
     def drawable(self, name):
         hits = glob.glob(os.path.join(glob.escape(self.root), "*", name + ".ydr"))
@@ -101,7 +161,11 @@ def load_entities(cache):
 
 
 def find_entity(ents, name, near=None):
+    """The map entity of a model (the nearest to `near`). An online map pack may have renamed it (id2_14_brga is
+    hei_id2_14_brga online): then the entity of the renamed model."""
     c = [e for e in ents if e["name"] == name.lower()]
+    if not c:
+        c = [e for e in ents if e["name"].endswith("_" + name.lower()) and len(e["name"]) - len(name) <= 5]
     if near is not None and c:
         c.sort(key=lambda e: (e["pos"][0] - near[0]) ** 2 + (e["pos"][1] - near[1]) ** 2 + (e["pos"][2] - near[2]) ** 2)
     return c[0] if c else None
