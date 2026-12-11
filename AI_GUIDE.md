@@ -180,6 +180,14 @@ invisible walls. The pipeline (Blender 5.2 + Sollumz 2.9 Python libraries `szio`
 - The `stream/struct` files replace the game's own collision files of those areas. Another map resource that edits the
   same files conflicts with this one (only one copy can win).
 - Night-light models (lit windows) cannot be swapped away (`Config.Collapse.swapNightSlods = false`).
+- **Embedded textures are copied into every chunk.** `fracbuild.py` keeps at most `EMB_MAX` (512 px) of them by dropping
+  the top mip levels; at full size the Vinewood bridge's 334 chunks weighed 122 MB.
+- **Bridges in zones** (`bake.kind = 'zones'`): only the zones fall, everything in `fixed` stays. To make only the middle
+  of a long bridge fall, give one zone in the middle and mark the ends, towers and everything well below the deck
+  (`{"z": [-99, -6]}`) as fixed. Ground overlays and decals under a bridge must be excluded (`exclude`), or
+  `structbuild.py` cuts the ground under it into the bridge's collision. Per target, `zonePad` widens a zone
+  (a device on a centre pier then drops both spans) and `endReach` is how far from a zone a device still drops it.
+- After adding a zone bridge, run `slodcut.py` again **after** `fracbake.py`: it skips bridges whose bake says `zones`.
 
 ## 8. How to test a change
 

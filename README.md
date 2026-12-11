@@ -16,7 +16,8 @@
 - الوضع على أي سطح: أرض، جدار، عمود، سقف. تدويره بعجلة الماوس.
 - الإبطال: أربعة أسلاك (أحمر، أبيض، أصفر، أزرق). سلك واحد صحيح يختاره السيرفر عشوائياً ولا يُرسل للاعبين. السلك الخاطئ ينقص الوقت.
 - انفجار بطبقات، ونار ودخان أسود يُرى من بعيد جداً.
-- **22 هدفاً على الخريطة** تنهار: أبراج مياه، طاحونة، برج كهرباء، بيوت، كنيسة، مستودع، مصنع، جسور، وبرج FIB في وسط المدينة.
+- **25 هدفاً على الخريطة** تنهار: أبراج مياه، طاحونة، برج كهرباء، بيوت، كنيسة، مستودع، مصنع، جسور، وبرج FIB في وسط المدينة.
+- في الجسور الكبيرة ينهار الجزء الأوسط فقط مكان الانفجار، وتبقى الأطراف والأبراج واقفة.
 - كل شيء متزامن بين اللاعبين، ومن يدخل لاحقاً يرى المباني الساقطة كما هي.
 - المباني الساقطة ترجع وحدها بعد 30 دقيقة (قابلة للتغيير).
 - **كل الأوامر للأدمن فقط.** اللاعب العادي لا يقدر يسقط شيئاً إلا بالجهاز نفسه.
@@ -97,6 +98,9 @@
 | `ls_bridge_canal` | جسر قناة — Vespucci |
 | `ls_bridge_rail` | جسر القطار على نهر لوس سانتوس |
 | `ls_bridge_river` | جسر الطريق الكبير على نهر لوس سانتوس |
+| `ls_bridge_vinewood` | جسر القوس فوق الطريق السريع — Vinewood (ينهار القوس الأوسط) |
+| `ls_bridge_sanandreas` | جسر San Andreas Ave بالأبراج الحجرية على نهر لوس سانتوس (ينهار القوس بين البرجين) |
+| `ls_bridge_steel` | الجسر الحديدي بقوسين على نهر لوس سانتوس (ينهار القوس الذي عليه الجهاز، والجهاز على العمود الأوسط يسقط القوسين) |
 | `ls_fib_tower` | برج FIB — وسط المدينة (يحتاج جهازين: النقطة 1 والنقطة 2) |
 
 ## الإعدادات
@@ -115,7 +119,7 @@
 
 ## تنبيهات مهمة
 
-- **تعارض مع خرائط أخرى:** السكربت يحمل نسخاً معدّلة من ملفات تصادم الخريطة الأصلية في مناطق الأهداف (Sandy Shores، Alamo، Harmony، Vespucci، Strawberry، Davis، El Burro، Murrieta، نهر لوس سانتوس، ووسط المدينة حول برج FIB). أي خريطة أخرى تعدّل الملفات نفسها ستتعارض معه. القائمة الكاملة في `stream/struct`.
+- **تعارض مع خرائط أخرى:** السكربت يحمل نسخاً معدّلة من ملفات تصادم الخريطة الأصلية في مناطق الأهداف (Sandy Shores، Alamo، Harmony، Vespucci، Strawberry، Davis، El Burro، Murrieta، نهر لوس سانتوس، شرق Vinewood فوق الطريق السريع، ووسط المدينة حول برج FIB). أي خريطة أخرى تعدّل الملفات نفسها ستتعارض معه. القائمة الكاملة في `stream/struct`.
 - تعديل ملفات `stream` لا يظهر بإعادة تشغيل المورد؛ يلزم إغلاق اللعبة وفتحها.
 - لا تعِد تشغيل المورد وهدف ساقط أمامك. اكتب `c4reset all` وابتعد أولاً، لأن اللعبة قد تنهار.
 
@@ -123,7 +127,7 @@
 
 ## English
 
-**abg_c4** is a FiveM resource: a C4 device players carry with both hands, place on any floor, wall or pole, and arm with a timer set on the device's own screen. Others can defuse it by cutting the right wire. When it explodes next to one of the 22 map targets (water towers, a windmill, a pylon, houses, a church, a warehouse, a gravel plant, bridges and the downtown FIB tower), the structure collapses with dust, fire and smoke, synced for every player.
+**abg_c4** is a FiveM resource: a C4 device players carry with both hands, place on any floor, wall or pole, and arm with a timer set on the device's own screen. Others can defuse it by cutting the right wire. When it explodes next to one of the 25 map targets (water towers, a windmill, a pylon, houses, a church, a warehouse, a gravel plant, bridges and the downtown FIB tower), the structure collapses with dust, fire and smoke, synced for every player.
 
 **Requirements:** OneSync, `ox_lib`, `ox_inventory` (works on Qbox, QBCore or ESX with ox_inventory). Tested on game build 3258.
 

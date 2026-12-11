@@ -210,6 +210,30 @@ Config.Targets = {
         com = vec3(9.0, -2.0, 4.0), height = 22.0, drop = 16.0, tilt = 3.0, critical = 0.04, fallTime = 4.0, zone = 60.0,
         supportHeight = 11.0, dust = 3.0, road = { vec3(76.4, -12.3, 9.0), vec3(-78.2, 8.6, 9.0), 44.0 },
     },
+    -- three more bridges in pre-broken zones: only the middle comes down, the ends (piers, towers, approaches) stay.
+    -- supports = admin teleport spots on the deck (c4tp <id> 1 = the middle).
+    -- concrete arch over the freeway in East Vinewood: the arch between its two big piers
+    {
+        id = 'ls_bridge_vinewood', label = 'Vinewood freeway arch bridge', structure = 'ls_bridge_vinewood', collapse = 'span',
+        supports = { vec3(10.08, -6.51, 0.0), vec3(-12.6, 8.1, 0.0), vec3(32.8, -21.2, 0.0) },
+        com = vec3(10.0, -6.5, 5.0), height = 31.0, drop = 20.0, deckZ = 10.0, overhang = 5.0, zone = 45.0, supportHeight = 12.0,
+        dust = 2.0, road = { vec3(-40.3, 26.0, 10.0), vec3(40.3, -26.0, 10.0), 30.0 },
+    },
+    -- San Andreas Avenue bridge over the Los Santos river: the arch between its two stone towers
+    {
+        id = 'ls_bridge_sanandreas', label = 'San Andreas Ave river bridge', structure = 'ls_bridge_sanandreas', collapse = 'span',
+        supports = { vec3(-90.4, -10.4, 0.0), vec3(-128.0, -15.0, 0.0), vec3(-55.0, -5.9, 0.0) },
+        com = vec3(-90.4, -10.4, 0.0), height = 45.0, drop = 20.0, deckZ = 2.0, overhang = 5.0, zone = 150.0, supportHeight = 12.0,
+        dust = 2.6, road = { vec3(-269.9, -34.0, 2.0), vec3(82.3, 10.4, 2.0), 30.0 },
+    },
+    -- steel twin-arch bridge over the Los Santos river: each arch can fall; a device on the centre pier drops both
+    {
+        id = 'ls_bridge_steel', label = 'Steel arch river bridge', structure = 'ls_bridge_steel', collapse = 'span',
+        supports = { vec3(-29.0, 0.0, 0.0), vec3(5.2, 0.0, 0.0), vec3(35.0, 0.0, 0.0) },
+        com = vec3(0.0, 0.0, 10.0), height = 46.0, drop = 20.0, deckZ = 12.5, overhang = 5.0, zone = 70.0, supportHeight = 12.0,
+        dust = 2.4, road = { vec3(-67.0, 0.0, 12.5), vec3(67.0, 0.0, 12.5), 26.0 },
+        zonePad = 5.0,
+    },
     -- skyscraper: the FIB tower downtown (75 x 65 m, 237 m high). Eight points at the foot of its walls: the plaza on
     -- the north, east and west sides, the lower street on the south side (heights measured from the map collision).
     -- Two neighbouring points bring it down to that side; five or more and it comes straight down.

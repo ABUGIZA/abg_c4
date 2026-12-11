@@ -273,11 +273,41 @@ def lua_v(p):
     return "vec3(%.3f, %.3f, %.3f)" % tuple(p)
 
 
+EMB_MAX = 512          # embedded textures larger than this (px) are carried at this size: every chunk holds its own copy
+
+
+def shrink_dds(t, max_side=EMB_MAX):
+    """An embedded texture with its largest mip levels dropped until it fits max_side (block-compressed DDS only).
+    The Vinewood bridge's model embeds two 1024 px textures; at full size its 334 chunks weighed 122 MB (11 Dec)."""
+    import struct
+    from szio.gta5.textures import EmbeddedTexture
+    from szio.types import DataSource
+    src = t.data.read_bytes() if callable(getattr(t.data, "read_bytes", None)) else None
+    if not src or src[:4] != b"DDS " or max(t.width, t.height) <= max_side:
+        return t
+    four = src[84:88]
+    head = 128 + (20 if four == b"DX10" else 0)
+    block = {b"DXT1": 8, b"ATI1": 8, b"BC4U": 8, b"DXT3": 16, b"DXT5": 16, b"ATI2": 16, b"BC5U": 16}.get(four)
+    if block is None:
+        return t                                   # uncompressed or DX10: left as it is
+    h, w, mips = struct.unpack_from("<I", src, 12)[0], struct.unpack_from("<I", src, 16)[0], struct.unpack_from("<I", src, 28)[0]
+    off = head
+    while max(w, h) > max_side and mips > 1:
+        off += max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * block
+        w, h, mips = max(1, w // 2), max(1, h // 2), mips - 1
+    hdr = bytearray(src[:head])
+    struct.pack_into("<I", hdr, 12, h)
+    struct.pack_into("<I", hdr, 16, w)
+    struct.pack_into("<I", hdr, 20, max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * block)
+    struct.pack_into("<I", hdr, 28, mips)
+    return EmbeddedTexture(t.name, w, h, DataSource.create(bytes(hdr) + src[off:], t.name))
+
+
 def used_embedded(shader, emb):
     """The model's own (embedded) textures this shader reads: a chunk carries only those, not the whole set
-    (every chunk of the taco shop carried all 3.6 MB of it)."""
+    (every chunk of the taco shop carried all 3.6 MB of it), at most EMB_MAX px."""
     names = {str(p.value).lower() for p in shader.parameters if isinstance(p.value, str)}
-    return {k: t for k, t in emb.items() if str(k).lower() in names}
+    return {k: shrink_dds(t) for k, t in emb.items() if str(k).lower() in names}
 
 
 def build_structure(st, ents, cache, txds, out_dir):

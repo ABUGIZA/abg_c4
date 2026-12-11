@@ -1,7 +1,7 @@
 {
   "sources": [
     ["x64t.rpf", "country_04"], ["x64k.rpf", "scentral_01"], ["x64j.rpf", "indust_01"], ["x64j.rpf", "indust_02"],
-    ["x64i.rpf", "downtown_01"], ["x64m.rpf", "venice_01"]
+    ["x64i.rpf", "downtown_01"], ["x64m.rpf", "venice_01"], ["x64j.rpf", "hollywood_01"]
   ],
   "structures": [
     { "id": "house_sandy", "take_above": 6.0, "parts": [ { "name": "cs4_06_smallhouse" } ] ,
@@ -55,6 +55,9 @@
                   "interiorlodbox", "fib_heist", "fib_cut", "mission", "colplug", "repair", "carpark", "undpass", "dt1_rd", "top_dc"],
       "frac": { "short": "fb", "cell": [15.0, 15.0, 13.0], "fill": 0.08, "density": 2400, "lod": 1500, "uv": 4.0,
                 "bake": { "kind": "collapse", "keep_ground": true, "joint_strength": 1500.0, "blast_speed": 7.0, "floor": 14.0,
-                          "seconds": 22, "substeps": 10, "iterations": 15 } } }
+                          "seconds": 22, "substeps": 10, "iterations": 15 } } },
+    {"id": "ls_bridge_vinewood", "parts": [{"name": "hw1_10_bridge01"}, {"name": "hw1_rd_02_17", "clip": true}, {"name": "hw1_rd_02_17_ovly", "clip": true}], "frac": {"short": "vw", "axis": [0.8401, -0.5424], "cell": [4.5, 4.5, 6.0], "fixed_cell": [10.0, 10.0, 14.0], "fixed": [{"s": [-99, -15.7]}, {"s": [39.8, 99]}, {"z": [-99, -6.0]}], "clip": {"s": [-50.0, 50.0], "w": [-24.0, 24.0], "z": [4.0, 20.0]}, "fill": 0.4, "lod": 600, "uv": 2.5, "near_m": 5.0, "bake": {"kind": "zones", "zones": [[-15.7, 39.8]], "blast_radius": 7.0, "blast_speed": 6.0}}},
+    {"id": "ls_bridge_sanandreas", "exclude": ["decal", "groundov", "building_ov", "tunnelpipe", "ov_hiprio", "dumpster", "barier", "oilcan", "crate", "cablespool", "elecbox", "bin_", "cat_tail", "fire_hydrant", "wall_vent", "wall_light"], "parts": [{"name": "id2_14_brga"}, {"name": "id2_14_brgb"}, {"name": "id2_14_brg_ov_a"}], "frac": {"short": "sa", "axis": [0.9921, 0.1251], "cell": [6.0, 5.0, 8.0], "fixed_cell": [14.0, 14.0, 24.0], "fixed": [{"s": [-999, -137.5]}, {"s": [-45.0, 999]}, {"z": [-99, -8.0]}], "fill": 0.35, "lod": 800, "uv": 2.5, "near_m": 6.0, "bake": {"kind": "zones", "zones": [[-134.0, -45.0]], "blast_radius": 8.0, "blast_speed": 6.0}}},
+    {"id": "ls_bridge_steel", "exclude": ["groundov", "decal"], "parts": [{"name": "id2_rd_b02"}, {"name": "id2_rd_154"}, {"name": "id2_rd_bridgea_hi"}, {"name": "id2_rd_bridgeb_hi"}, {"name": "id2_rd_glue05", "clip": true}, {"name": "id2_rd_b02_o", "clip": true}], "frac": {"short": "sb", "axis": [1.0, 0.0], "cell": [5.0, 5.0, 7.0], "fixed_cell": [8.0, 8.0, 14.0], "fixed": [{"s": [-99, -59.3]}, {"s": [1.2, 9.2]}, {"s": [60.7, 99]}, {"z": [-99, -6.0]}], "clip": {"s": [-68.0, 68.0], "w": [-22.0, 22.0]}, "fill": 0.25, "lod": 800, "uv": 2.5, "near_m": 5.0, "bake": {"kind": "zones", "zones": [[-59.3, 1.2], [9.2, 60.7]], "blast_radius": 7.0, "blast_speed": 6.0}}}
   ]
 }
