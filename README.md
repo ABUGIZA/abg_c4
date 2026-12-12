@@ -12,29 +12,17 @@
 
 ## الجديد في الإصدار 1.5.0 | What's new in 1.5.0
 
-![جسر San Andreas بعد السقوط | San Andreas Ave bridge after the fall](docs/images/update_sanandreas.jpg)
-
-- **الجسور تسقط بدون أشياء مخفية:** السكربت صار يقص تصادم الخريطة بالنسخة التي يشغّلها السيرفر فعلاً (مع حزم الأونلاين). لم يعد في الفتحة جدار غير مرئي يصطدم به اللاعب أو المدني وهو يسقط. الإصلاح يشمل الأهداف القديمة أيضاً.
-- **جسر San Andreas:** يسقط القوس بين البرجين كاملاً، بلا شبكة حديد واقفة. أعمدة الإنارة وصناديق الكهرباء والأقماع تسقط مع القطع التي تحتها.
-- **السيارات والمارة:** بعد السقوط تُقفل الطرق وممرات المشي فوق الفتحة، وأي سيارة أو مدني بقي معلقاً في الهواء يسقط.
-- **النار والدخان:** فوق الركام نفسه، لا في الهواء مكان السطح.
-- **من بعيد:** الجسر لا يرجع كاملاً؛ النماذج البعيدة صارت بدون الجزء الساقط.
+![San Andreas Ave](docs/images/update_sanandreas.jpg)
 
 | | |
 |---|---|
 | ![Vinewood](docs/images/update_vinewood.jpg) | ![Steel arch bridge](docs/images/update_steel.jpg) |
-| جسر Vinewood فوق الطريق السريع | الجسر الحديدي: القوسان في النهر والعمود الأوسط واقف |
 
-![San Andreas والجسر الحديدي من فوق | San Andreas and the steel bridge from above](docs/images/update_sanandreas_steel_top.jpg)
+![San Andreas + steel bridge](docs/images/update_sanandreas_steel_top.jpg)
 
-**English:**
-- Bridges fall with no invisible walls: collision is now cut from the map the server really runs (online map packs included), for every target, old ones too.
-- San Andreas Ave bridge: the whole span between the towers falls, with no steel grid left standing. Street lamps, electric boxes and cones fall with the pieces under them.
-- Traffic: roads and footpaths over a fallen span are closed, and cars or people left in the air drop.
-- Fire and smoke sit on the rubble, not in the air where the deck was.
-- From far away a fallen bridge no longer comes back whole.
-
-**التحديث | Updating:** استبدل المجلد كاملاً، ثم أعد تشغيل السيرفر، ثم أغلق اللعبة وافتحها. Replace the whole folder, restart the server, then restart the game.
+- أعمدة الإنارة وصناديق الكهرباء تسقط مع الجسر. | Street lamps and electric boxes fall with the bridge.
+- الطرق فوق الجسر الساقط تُقفل. | Roads over a fallen bridge are closed.
+- الجسر الساقط يبقى ساقطاً من بعيد. | A fallen bridge stays fallen from far away.
 
 ---
 
