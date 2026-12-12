@@ -28,6 +28,7 @@ client_scripts {
     'client/assembly.lua',      -- builds the device model from its parts
     'client/carry.lua',         -- using the item: carry, aim, place, set the timer
     'shared/joint_slods.lua',   -- combined distant geometry for adjacent collapsed sites
+    'shared/rail.lua',
     'client/structures.lua',    -- buildings and bridges: collision while standing, collapse
     'client/world.lua',         -- devices in the world, wires, explosions, fire, smoke, falling props
 }
@@ -44,6 +45,8 @@ files {
     'stream/abg_c4_structs.ytyp',
     'stream/abg_c4_frac.ytyp',
     'stream/abg_c4_slods.ytyp',
+    'stream/track/abg_c4_rail.ytyp',
+    'stream/struct/abg_c4_contact.ytyp',
     'gtxd.meta',
 }
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_props.ytyp'     -- the device model
@@ -51,3 +54,5 @@ data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_structs.ytyp'   -- collision objects
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_frac.ytyp'      -- chunks of the structures (stream/frac)
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_slods.ytyp'     -- far block models without the fallen structure (stream/slod)
 data_file 'GTXD_PARENTING_DATA' 'gtxd.meta'                 -- generated: each bridge's own texture set takes the rest from the map's road set
+data_file 'DLC_ITYP_REQUEST' 'stream/track/abg_c4_rail.ytyp'
+data_file 'DLC_ITYP_REQUEST' 'stream/struct/abg_c4_contact.ytyp'

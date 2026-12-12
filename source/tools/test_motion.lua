@@ -19,23 +19,44 @@ local mt = {
 function vec3(x,y,z) return setmetatable({x=x,y=y,z=z},mt) end
 function LoadResourceFile(_,path) return read(path) end
 GetCurrentResourceName,CreateThread,AddEventHandler=noop,noop,noop
-for _,file in ipairs({'structures','slods','joint_slods','config','effects','targets'}) do
+for _,file in ipairs({'structures','slods','joint_slods','rail','config','effects'}) do
     assert(load(source('shared/'..file..'.lua')))()
 end
+for id in pairs(ABG_STRUCTURES) do
+    for _,suffix in ipairs({'','_bake'}) do
+        assert(load(source('shared/frac/'..id..suffix..'.lua')))()
+    end
+end
+assert(load(source('shared/targets.lua')))()
 local n,tracks,keys,sites=0,0,0,0
 local api=assert(load(source('client/structures.lua')..[[
-return {read=readMotion, pose=trackPose, update=updateBlocks, active=active, sessions=Frac, refresh=reconcile}
+return {props=proxySites,read=readMotion, pose=trackPose, update=updateBlocks, active=active, sessions=Frac, refresh=reconcile}
 ]]))()
+local contacts,zones=0,0
+function GetEntityCoords() return vec3(2,3,4) end
+function GetEntityQuaternion() return 0,0,0,1 end
 for _,t in ipairs(Config.Targets) do
+    if t.proxy then
+        contacts=contacts+1
+        assert(api.props[t.id].origin==t.coords)
+        SetPropContact(t,'moving')
+        assert(not api.props[t.id])
+        SetPropContact(t,'landed',1)
+        assert(api.props[t.id].origin.z==4)
+        SetPropContact(t,'standing')
+        assert(api.props[t.id].origin==t.coords)
+    end
     local id=t.structure
     if id then
-        for _,suffix in ipairs({'','_bake'}) do
-            assert(load(source('shared/frac/'..id..suffix..'.lua')))()
-        end
         sites=sites+1
         dofile('client/frac/'..id..'.lua')
         local fr=ABG_FRAC[id]
-        for _,sc in ipairs(ABG_FRAC_BAKE[id].scenarios) do
+        for index,sc in ipairs(ABG_FRAC_BAKE[id].scenarios) do
+            if ABG_FRAC_BAKE[id].kind=='zones' then
+                zones=zones+1
+                assert(fr.zones.list[index][1]==sc.s0 and fr.zones.list[index][2]==sc.s1)
+                for _,ci in ipairs(sc.chunks) do assert(fr.chunks[ci][6]==index) end
+            end
             n=n+1
             local packed=api.read(id,sc.name)
             local original=ABG_FRAC_TRACKS[id][sc.name]
@@ -64,7 +85,7 @@ for _,t in ipairs(Config.Targets) do
         ABG_FRAC_TRACKS[id]=nil
     end
 end
-local function ok() return true end
+assert(contacts==5 and zones==21)
 local queue={}
 function CreateThread(fn) queue[#queue+1]=coroutine.create(fn) end
 function Wait() coroutine.yield() end

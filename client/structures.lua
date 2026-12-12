@@ -74,16 +74,32 @@ local function dropProxy(sid)
     Live[sid] = nil
 end
 
+-- A map prop can carry collision in a separate static sector. Keep
+-- exactly one local contact object at the current visible pose.
+local proxySites = {}
+for sid,s in pairs(ABG_STRUCTURES) do proxySites[sid] = s end
+function SetPropContact(t, state, entity)
+    if not t.proxy then return end
+    dropProxy(t.id)
+    if state == 'moving' then
+        proxySites[t.id] = nil
+    elseif state == 'landed' then
+        proxySites[t.id] = {proxy=t.proxy,origin=GetEntityCoords(entity),q={GetEntityQuaternion(entity)}}
+    else
+        proxySites[t.id] = {proxy=t.proxy,origin=t.coords,q=qaxis(vec3(0,0,1),math.rad(t.heading))}
+    end
+end
+for _,t in ipairs(Config.Targets) do SetPropContact(t,'standing') end
+
 CreateThread(function()
-    while not ABG_STRUCTURES do Wait(1000) end
     while true do
         local pc = GetEntityCoords(PlayerPedId())
-        for sid, s in pairs(ABG_STRUCTURES) do
+        for sid, s in pairs(proxySites) do
             local d = #(pc - s.origin)
             if not Down[sid] then
                 if d < NEAR and not (Live[sid] and DoesEntityExist(Live[sid])) then
                     local e = spawnProxy(sid, s)
-                    if Down[sid] or Live[sid] then
+                    if stopping or proxySites[sid] ~= s or Down[sid] or Live[sid] then
                         if e then DeleteEntity(e) end
                     else
                         Live[sid] = e
@@ -625,6 +641,33 @@ local function overZone(s, fr, zones, p, below, above)
     return false
 end
 
+-- Start the ground probe underneath the missing deck, including rails.
+function CollapseSurfaceCeiling(point)
+    for _,st in pairs(Frac) do
+        if st.fr.zones and overZone(st.s,st.fr,st.zones,point,1.5,4.0) then
+            return st.s.origin.z + st.fr.zones.deck - 1.6
+        end
+    end
+end
+
+-- Occlusion volumes supplied by other map packs can still mask the
+-- skyline through the FIB void. Only bypass them when looking at it.
+CreateThread(function()
+    while true do
+        local st = Frac.ls_fib_tower
+        if st and st.hidden then
+            local p = st.s.origin
+            local d = #(GetFinalRenderedCamCoord()-p)
+            if d < 1500 and (d < 135 or IsSphereVisible(p.x,p.y,p.z,126.0)) then
+                DisableOcclusionThisFrame()
+            end
+            Wait(d < 1500 and 0 or 250)
+        else
+            Wait(250)
+        end
+    end
+end)
+
 -- points along zone k at deck height (world), every `step` m
 local function zonePoints(s, fr, k, step)
     local Z = fr.zones
@@ -716,7 +759,7 @@ end
 
 local function setDetail(e, on)
     SetEntityVisible(e, on, false)
-    SetEntityCollision(e, on, true)
+    SetEntityCollision(e, on, false)
 end
 
 local function range(st)
@@ -741,7 +784,7 @@ local function applyFall(st, job, sc)
             local e = group[1]
             -- Kinematic pieces must not push vehicles or present a wall
             -- between samples. Only the resting rubble is solid.
-            SetEntityCollision(e, false, true)
+            SetEntityCollision(e, false, false)
             moving[#moving+1] = { i=i, tr=tr, e=e, key=1 }
         end
     end
@@ -886,14 +929,36 @@ local function buildScene(st)
     end
     if not st.rec.alive or range(st)>st.distance+150 then release() return false end
     dropProxy(st.sid)
-    for _,group in pairs(st.groups) do
-        setDetail(group[1],true)
+    local moving = {}
+    for _,sc in ipairs(ABG_FRAC_BAKE[st.sid].scenarios) do
+        if st.jobs[sc.name] then
+            for _,ci in ipairs(sc.chunks) do moving[ci] = true end
+        end
+    end
+    for ci,group in pairs(st.groups) do
+        if moving[ci] then SetEntityVisible(group[1],true,false)
+        else setDetail(group[1],true) end
         for j=2,#group do SetEntityVisible(group[j],true,false) end
     end
     addProps(st)
     release()
     st.ready = true
     return true
+end
+
+local function suppressInteriors(st)
+    local function suppress(id)
+        if not id or id == 0 or st.interiors[id] or IsInteriorDisabled(id) then return end
+        DisableInterior(id,true)
+        st.interiors[id] = true
+    end
+    for _,entry in ipairs(st.target.interiorTypes or {}) do
+        local p = entry[2]
+        suppress(GetInteriorAtCoordsWithType(p.x,p.y,p.z,entry[1]))
+    end
+    for _,at in ipairs(st.target.interiors or {}) do
+        suppress(GetInteriorAtCoords(at.x,at.y,at.z))
+    end
 end
 
 local function hideOriginal(st)
@@ -905,10 +970,7 @@ local function hideOriginal(st)
     for _,h in ipairs(t.swapModels or {}) do
         CreateModelSwap(h.at.x,h.at.y,h.at.z,3.0,h.model,h.night and NIGHT_STANDIN or LOD_STANDIN,false)
     end
-    for _,at in ipairs(t.interiors or {}) do
-        local id = GetInteriorAtCoords(at.x,at.y,at.z)
-        if id ~= 0 then DisableInterior(id,true) st.interiors[id] = true end
-    end
+    suppressInteriors(st)
 end
 
 local function reconcile(st)
@@ -1019,10 +1081,7 @@ CreateThread(function()
             reconcile(st)
             if st.ready then
                 addProps(st)
-                for _,at in ipairs(st.target.interiors or {}) do
-                    local id = GetInteriorAtCoords(at.x,at.y,at.z)
-                    if id ~= 0 and not st.interiors[id] then DisableInterior(id,true) st.interiors[id]=true end
-                end
+                suppressInteriors(st)
             end
         end
         Wait(next(Frac) and 350 or 1000)

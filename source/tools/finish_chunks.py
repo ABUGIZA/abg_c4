@@ -59,9 +59,8 @@ def surface(drawables):
 
 
 def fit(d, mesh):
-    """Restrict mobile collision to actual surfaces. Split long triangles at
-    mixed boundaries so their supported portion survives. Fixed approaches
-    and shared terrain keep their original map coverage."""
+    """Restrict chunk collision to actual surfaces. Split long triangles at
+    mixed boundaries so their supported portion survives."""
     tree = BVHTree.FromPolygons(mesh.reshape(-1, 3).tolist(), np.arange(mesh.size//3).reshape(-1, 3).tolist(), all_triangles=True)
     tris, mats = [], []
     changed = False
@@ -108,14 +107,13 @@ def main(src, dest):
     assert src.resolve() != dest.resolve()
     dest.mkdir(exist_ok=True, parents=True)
     for path in sorted((RES/'client/frac').glob('*.lua')):
-        moved = {int(i) for i in re.findall(r'^        \[(\d+)\] =', path.read_text(), re.M)}
         block = (RES/'shared/frac'/path.name).read_text().split('chunks = {')[1].split('\n    },')[0]
         count = np.zeros(5, int)
         for i, line in enumerate(block.strip().splitlines(), 1):
             names = re.findall(r'`(.*?)`', line)
             assets = [try_load_asset(str(src/(n+'.ydr'))) for n in names]
             mesh = surface(assets)
-            changed = i in moved and assets[0].bounds is not None and fit(assets[0], mesh)
+            changed = assets[0].bounds is not None and fit(assets[0], mesh)
             count[0] += changed
             for j,(d,n) in enumerate(zip(assets, names)):
                 removed,bars = clean(d)

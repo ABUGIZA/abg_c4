@@ -241,3 +241,11 @@ invisible walls. The pipeline (Blender 5.2 + Sollumz 2.9 Python libraries `szio`
 
 ### Collapse assets (December 2026)
 Run python source/tools/finish_chunks.py after rebuilding fracture geometry. Regenerate shared distant variants with source/tools/join_slods.py and binary motion with source/tools/pack_motion.py. Run lua source/tools/test_motion.lua from the resource root. Keep the original motion Lua files for offline checks. The client reads the binary tracks on demand. Test near and distant visibility, return, reset, and collision in FiveM before rollout.
+
+### Map contact and rail regression checks
+
+Preserve the original output of structbuild.py before postprocessing. Run deck_collision.py in Blender with the original struct directory, the country_03 cache and an empty output directory. Merge its stream/struct files. Run prop_collision.py with that same original directory, the map cache, the port cache and a separate output directory. Its contents go into stream/struct. Both generators need the original sectors because they transfer collision from static map files to the standing objects.
+
+Run rail_layers.py with the map cache, country_03 cache and a clean output root. Keep shared/rail.lua after joint_slods.lua in the manifest. After finish_chunks.py run separate_surfaces.py with an empty output directory, then merge those drawables into stream/frac.
+
+Run lua source/tools/test_motion.lua and lua source/tools/test_surfaces.lua from the resource root. In Blender run source/tools/test_contacts.py with the Sollumz libraries enabled. It checks distances to rendered surfaces for exported chunk contacts. It cannot check map collisions or screen flicker. Start a fresh FiveM client after replacing map sectors. Reconnecting the same running client during development produced repeated Z_BUF_ERROR messages while reloading the map.

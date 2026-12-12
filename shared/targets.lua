@@ -23,25 +23,25 @@
 -- The structure falls when the centre of mass is no longer inside the area spanned by the remaining supports.
 Config.Targets = {
     {
-        id = 'tower_sandy', label = 'Sandy Shores water tower', model = `prop_watertower04`,
+        id = 'tower_sandy', proxy = `abg_st_tower_sandy`, label = 'Sandy Shores water tower', model = `prop_watertower04`,
         coords = vec3(1744.188, 3330.924, 40.117), heading = 20.0,
         supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
         com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
     },
     {
-        id = 'tower_port', label = 'Port water tower', model = `prop_watertower04`,
+        id = 'tower_port', proxy = `abg_st_tower_port`, label = 'Port water tower', model = `prop_watertower04`,
         coords = vec3(146.703, -2626.422, 4.996), heading = -91.4,
         supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
         com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
     },
     {
-        id = 'tower_mirror', label = 'Mirror Park water tower', model = `prop_watertower04`,
+        id = 'tower_mirror', proxy = `abg_st_tower_mirror`, label = 'Mirror Park water tower', model = `prop_watertower04`,
         coords = vec3(1005.276, -104.981, 72.871), heading = 45.0,
         supports = { vec3(1.51, 1.51, 0.0), vec3(-1.51, 1.51, 0.0), vec3(1.51, -1.51, 0.0), vec3(-1.51, -1.51, 0.0) },
         com = vec3(0.0, 0.0, 7.5), height = 11.7, zone = 12.0,
     },
     {
-        id = 'tank_port', label = 'Port small water tank', model = `prop_watertower02`,
+        id = 'tank_port', proxy = `abg_st_tank_port`, label = 'Port small water tank', model = `prop_watertower02`,
         coords = vec3(-176.421, -2645.673, 5.012), heading = 0.0,
         supports = { vec3(0.95, 0.97, 0.0), vec3(-0.96, 0.99, 0.0), vec3(0.95, -0.97, 0.0), vec3(-0.95, -0.97, 0.0) },
         com = vec3(0.0, 0.0, 6.0), height = 8.8, zone = 10.0,
@@ -54,7 +54,7 @@ Config.Targets = {
         lods = { `prop_rural_windmill_l1`, `prop_rural_windmill_l2` },
     },
     {
-        id = 'pylon_cypress', label = 'Cypress Flats power pylon', model = `prop_pylon_04`,
+        id = 'pylon_cypress', proxy = `abg_st_pylon_cypress`, label = 'Cypress Flats power pylon', model = `prop_pylon_04`,
         coords = vec3(912.426, -2552.417, 31.329), heading = 84.6,
         supports = { vec3(-8.88, -8.92, 0.0), vec3(-8.88, -0.02, 0.0), vec3(0.0, -8.92, 0.0), vec3(0.0, -0.02, 0.0) },
         com = vec3(-4.44, -4.47, 20.0), height = 60.0, zone = 22.0, supportHeight = 14.0,
@@ -243,6 +243,12 @@ Config.Targets = {
                      vec3(-37.0, 0.0, -108.5), vec3(-24.8, -24.8, -122.8), vec3(0.0, -32.0, -122.4), vec3(26.6, -26.6, -107.2) },
         com = vec3(0.0, 0.0, -10.0), height = 237.0, drop = 230.0, tilt = 3.0, critical = 0.25, straightDown = 0.6,
         zone = 60.0, supportHeight = 8.0, supportRadius = 6.0, dust = 6.0, chunkLod = 1500.0,
+        interiorTypes = {
+            { 'v_fib01', vec3(108.247, -753.535, 233.152) },
+            { 'v_fib02', vec3(135.332, -746.367, 245.152) },
+            { 'v_fib03', vec3(135.332, -746.367, 253.152) },
+            { 'v_fib04', vec3(128.416, -733.208, 233.152) },
+        },
         interiors = { vec3(136.0, -761.0, 234.2), vec3(136.0, -761.0, 242.2), vec3(136.0, -761.0, 250.2),
                       vec3(136.0, -761.0, 258.2), vec3(110.0, -748.0, 46.0) },
         hideModels = {

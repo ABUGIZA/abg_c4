@@ -338,35 +338,22 @@ local function stopLayers(list)
     end
 end
 
--- flames burn on the ground under the blast (a device on a wall or a leg sets the ground below it on fire)
-local function groundUnder(c)
-    local ok, z = GetGroundZFor_3dCoord(c.x, c.y, c.z + 1.0, false)
-    if ok and c.z - z < 5.0 and c.z - z > -1.5 then return vec3(c.x, c.y, z) end
-    return c
-end
-
-local function settleBurn(b)
-    if b.settled or b.dist > 300.0 then return end
-    b.settled = true
-    local c = b.dropped and b.raw or groundUnder(b.raw)
-    if #(c-b.coords) > 0.5 then
-        stopLayers(b.smokeFx)
-        stopLayers(b.fireFx)
-        b.coords = c
-    end
-end
-
--- the floor under a burning spot fell away (a bridge deck, broken chunks): the fire follows it down onto what is
--- below now - the rubble or the ground - instead of burning in the air where the deck was (seen 11 Dec, Vinewood)
+-- Resolve against the live scene, never cached ground height. A former
+-- deck can still report a hit while its collision is streaming out.
 local function dropBurn(b)
-    local c = b.coords
-    local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, c.z + 0.3, c.x, c.y, c.z - 90.0, 1 + 16, 0, 7)
-    local _, hit, at = GetShapeTestResult(h)
-    if (hit == 1 or hit == true) and c.z - at.z > 1.5 then
+    local c = b.raw
+    local top = CollapseSurfaceCeiling(c) or (c.z + 1.0)
+    local ray = StartExpensiveSynchronousShapeTestLosProbe(c.x,c.y,top,c.x,c.y,top-300.0,17,0,7)
+    local status,hit,at,normal = GetShapeTestResult(ray)
+    b.supported = false
+    if status ~= 2 or not (hit == 1 or hit == true) or normal.z < 0.35 then return end
+    local wet,level = GetWaterHeightNoWaves(at.x,at.y,at.z+8.0)
+    if wet and level >= at.z-0.05 then return end
+    b.supported = true
+    if #(at-b.coords) > 0.12 then
         stopLayers(b.smokeFx)
         stopLayers(b.fireFx)
-        b.raw = vec3(at.x, at.y, at.z + 0.1)
-        b.coords, b.settled, b.dropped = b.raw, false, true
+        b.coords = at
     end
 end
 
@@ -376,7 +363,7 @@ local function addBurn(b)
     local now = GetGameTimer()
     local cfg = b.big and Config.Burn.target or Config.Burn.plain
     local burn = {
-        id = 'burn' .. burnSeq, raw = b.coords, coords = b.coords, sink = true, deep = 0.0,
+        id = 'burn' .. burnSeq, raw = b.coords, coords = b.coords, supported = false,
         size = cfg.size * (b.landing and 0.75 or 1.0), noSmoke = b.landing,
         startAt = now + (b.delay or 0), fireLen = cfg.fire * 1000, fireEnd = now + b.fire, smokeEnd = now + b.smoke,
         smokeFx = {}, fireFx = {}, heat = 0.0, dist = 1e9, seed = burnSeq * 1.37,
@@ -411,14 +398,13 @@ CreateThread(function()
         table.sort(active, function(x, y) return x.dist < y.dist end)
         for rank, b in ipairs(active) do
             -- while what fell is still coming down, look for the floor again every second, later every 5 s
-            if b.dist <= 300.0 and now >= (b.nextDrop or 0) then
-                b.nextDrop = now + ((now - b.startAt < 30000) and 1000 or 5000)
+            if rank <= C.maxDrawn and b.dist <= C.fireDistance and now >= (b.nextDrop or 0) then
+                b.nextDrop = now + ((now - b.startAt < 25000) and 250 or 2500)
                 dropBurn(b)
             end
-            settleBurn(b)
             local near = rank <= C.maxDrawn
-            local drawSmoke = near and not b.noSmoke and b.viewDist <= C.smokeDistance
-            local drawFire = near and b.dist <= C.fireDistance
+            local drawSmoke = near and (b.supported or b.dist > C.fireDistance) and not b.noSmoke and b.viewDist <= C.smokeDistance
+            local drawFire = near and b.supported and b.dist <= C.fireDistance
             for i, l in ipairs(C.smoke) do
                 local visible = drawSmoke and (not l.nearOnly or b.viewDist <= l.nearOnly)
                     and (not l.farOnly or b.viewDist >= l.farOnly)
@@ -436,7 +422,7 @@ CreateThread(function()
                 local alive = now < b.fireEnd - b.fireLen * (1.0 - (l.life or 1.0))
                 if alive then burning = burning + 1 end
                 if drawFire and alive and not b.fireFx[i] then
-                    b.fireFx[i] = startLayer(l, b.coords, b.size, C.fireDistance)
+                    b.fireFx[i] = startLayer(l, b.coords - l.offset * b.size, b.size, C.fireDistance)
                 elseif (not drawFire or not alive) and b.fireFx[i] then
                     StopParticleFxLooped(b.fireFx[i], false)
                     b.fireFx[i] = nil
@@ -580,7 +566,7 @@ local function restoreTarget(id)
     end
     Fallen[id] = nil
     local t = targetById(id)
-    if t then showMap(t) end
+    if t then showMap(t) SetPropContact(t,"standing") end
 end
 
 local function impact(t, top, isHost)
@@ -625,7 +611,8 @@ local function fallTarget(f, isHost)
         showMap(t)
         return
     end
-    SetEntityCollision(rec.obj,false,true)
+    SetPropContact(t,"moving")
+    SetEntityCollision(rec.obj,false,false)
     SetEntityRotation(rec.obj, 0.0, 0.0, t.heading or 0.0, 2, true)
     FreezeEntityPosition(rec.obj, true)
     SetEntityLodDist(rec.obj, 1000)
@@ -644,7 +631,10 @@ local function fallTarget(f, isHost)
         SetEntityCoordsNoOffset(rec.obj, pos.x, pos.y, pos.z, false, false, false)
         local rot = RotFromBasis(r, fw, u)
         SetEntityRotation(rec.obj, rot.x, rot.y, rot.z, 2, true)
-        if p >= 1.0 then SetEntityCollision(rec.obj,true,true) end
+        if p >= 1.0 then
+            if t.proxy then SetPropContact(t,'landed',rec.obj)
+            else SetEntityCollision(rec.obj,true,true) end
+        end
     end
     local start = GetGameTimer() - (f.elapsed or 0)
     if (f.elapsed or 0) >= f.duration then
