@@ -504,7 +504,7 @@ def bar_rows(bars, r, pivot, sides=5):
                 u = np.cross(t, [0.0, 0.0, 1.0] if abs(t[2]) < 0.9 else [1.0, 0.0, 0.0])
             u /= np.linalg.norm(u) + 1e-9
             v = np.cross(t, u)
-            ref = v                                       # carry the frame along (no twist)
+            ref = np.cross(u, t)                          # parallel transport, no quarter-turn per ring
             ring = []
             for k in range(sides + 1):
                 ang = 2 * math.pi * k / sides
@@ -516,14 +516,14 @@ def bar_rows(bars, r, pivot, sides=5):
             rings.append(ring)
         for ra, rb_ in zip(rings, rings[1:]):
             for k in range(sides):
-                idx += [ra[k], rb_[k], rb_[k + 1], ra[k], rb_[k + 1], ra[k + 1]]
+                idx += [ra[k], rb_[k + 1], rb_[k], ra[k], ra[k + 1], rb_[k + 1]]
         tip = len(pos)                                    # the cut end
         pos.append(pts[-1] + tang[-1] * r * 0.3 - pivot)
         nrm.append(tang[-1])
         uv.append((s / 0.12 + 0.5, 0.5))
         last = rings[-1]
         for k in range(sides):
-            idx += [last[k], tip, last[k + 1]]
+            idx += [last[k], last[k + 1], tip]
     if not pos:
         return None
     vb = np.zeros(len(pos), SB.DT_STD)

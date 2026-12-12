@@ -345,37 +345,14 @@ local function groundUnder(c)
     return c
 end
 
--- solid ground under the spot (terrain), or open space below it (bridge deck, roof)?
--- The smoke plume hides its own tall fire pillar about 20 m under the spot. On a slope (a canal bank, a hillside,
--- the edge of a roof) the ground beside the spot is much lower and that pillar comes out of it as a wall of flames,
--- so the spot also needs ground at about the same height all around it.
-local function solidBelow(c, size)
-    local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, c.z - 0.6, c.x, c.y, c.z - 15.0, 1, 0, 7)
-    local _, hit = GetShapeTestResult(h)
-    if hit == 1 then return false end
-    local r = 8.0 * (size or 1.0)
-    for i = 0, 7 do
-        local a = i * math.pi / 4
-        local x, y = c.x + math.cos(a) * r, c.y + math.sin(a) * r
-        local ok, z = GetGroundZFor_3dCoord(x, y, c.z + 3.0, false)
-        -- 1.5 m: the Vespucci canal water is only 2.8 m under the road beside it (a 3 m limit missed it in game)
-        if ok and c.z - z > 1.5 then return false end
-    end
-    return true
-end
-
--- ground position and smoke kind need the world's collision around the spot: worked out once the player is near
 local function settleBurn(b)
     if b.settled or b.dist > 300.0 then return end
     b.settled = true
-    -- (once it followed a fallen floor down it stays on what the ray found - the rubble is an object the ground test
-    -- does not see, and the ground under it would put the fire inside the pile)
     local c = b.dropped and b.raw or groundUnder(b.raw)
-    local sink = solidBelow(c, b.size)
-    if #(c - b.coords) > 0.5 or sink ~= b.sink then
+    if #(c-b.coords) > 0.5 then
         stopLayers(b.smokeFx)
         stopLayers(b.fireFx)
-        b.coords, b.sink = c, sink
+        b.coords = c
     end
 end
 
@@ -407,20 +384,6 @@ local function addBurn(b)
     Burns[#Burns + 1] = burn
 end
 
--- A building that drops into its footprint takes its floor down with it (taco shop 10 m, church 21 m), and the sunk
--- pieces are objects the ground test does not see. The plume's fire pillar, hidden under the old floor, would then
--- stand out of the hole as a wall of flames for the whole smoke time. So every burning spot next to it (also one from
--- an earlier device that did not bring it down) restarts its smoke that much deeper.
-local function lowerBurnsAt(t)
-    if t.collapse ~= 'sink' or not t.drop or IsFracTarget(t) then return end   -- (a pre-broken one keeps its floor)
-    for _, b in ipairs(Burns) do
-        if b.deep < t.drop and #(b.raw - t.coords) <= (t.zone or 20.0) then
-            b.deep = t.drop
-            stopLayers(b.smokeFx)
-        end
-    end
-end
-
 local function stopBurn(b)
     stopLayers(b.smokeFx)
     stopLayers(b.fireFx)
@@ -441,6 +404,7 @@ CreateThread(function()
                 table.remove(Burns, i)
             elseif now >= b.startAt then
                 b.dist = #(pc - b.coords)
+                b.viewDist = #(GetFinalRenderedCamCoord() - b.coords)
                 active[#active + 1] = b
             end
         end
@@ -453,13 +417,16 @@ CreateThread(function()
             end
             settleBurn(b)
             local near = rank <= C.maxDrawn
-            local drawSmoke = near and not b.noSmoke and b.dist <= C.smokeDistance
+            local drawSmoke = near and not b.noSmoke and b.viewDist <= C.smokeDistance
             local drawFire = near and b.dist <= C.fireDistance
-            for i, l in ipairs(b.sink and C.smoke or C.smokeRaised) do
-                if drawSmoke and not b.smokeFx[i] then
-                    local base = b.sink and (b.coords - vec3(0.0, 0.0, b.deep)) or b.coords
+            for i, l in ipairs(C.smoke) do
+                local visible = drawSmoke and (not l.nearOnly or b.viewDist <= l.nearOnly)
+                    and (not l.farOnly or b.viewDist >= l.farOnly)
+                if b.smokeFx[i] and not DoesParticleFxLoopedExist(b.smokeFx[i]) then b.smokeFx[i] = nil end
+                if visible and not b.smokeFx[i] then
+                    local base = b.coords
                     b.smokeFx[i] = startLayer(l, base, b.size, C.smokeDistance)
-                elseif not drawSmoke and b.smokeFx[i] then
+                elseif not visible and b.smokeFx[i] then
                     StopParticleFxLooped(b.smokeFx[i], false)
                     b.smokeFx[i] = nil
                 end
@@ -500,7 +467,7 @@ CreateThread(function()
             if b.heat > 0 then
                 any = true
                 local seed = b.seed
-                local f = 0.72 + 0.14 * math.sin(t * 9.1 + seed) + 0.09 * math.sin(t * 23.7 + seed * 2.0) + 0.05 * math.sin(t * 51.3)
+                local f = 0.82 + 0.06 * math.sin(t * 3.1 + seed) + 0.03 * math.sin(t * 5.7 + seed * 2.0)
                 local c = b.coords
                 DrawLightWithRange(c.x, c.y, c.z + 1.4 * b.size, 255, 118 + math.floor(30 * f), 38, g.range * b.size, g.intensity * f * (0.35 + 0.65 * b.heat))
             end
@@ -543,7 +510,19 @@ local function debris(coords)
                 SetModelAsNoLongerNeeded(m)
             end
         end
-        Wait(cfg.life * 1000)
+        -- Cosmetic debris is local to each client, never a player obstacle.
+        local untilTime = GetGameTimer()+cfg.life*1000
+        repeat
+            local ped = PlayerPedId()
+            local vehicle = GetVehiclePedIsIn(ped,false)
+            for _,o in ipairs(list) do
+                if DoesEntityExist(o) then
+                    SetEntityNoCollisionEntity(o,ped,true)
+                    if vehicle ~= 0 then SetEntityNoCollisionEntity(o,vehicle,true) end
+                end
+            end
+            Wait(0)
+        until GetGameTimer() >= untilTime
         for _, o in ipairs(list) do if DoesEntityExist(o) then DeleteEntity(o) end end
     end)
 end
@@ -576,7 +555,7 @@ local function rotate(v, k, a)             -- Rodrigues: rotate v around unit ax
 end
 
 local function hideMap(t)
-    CreateModelHide(t.coords.x, t.coords.y, t.coords.z, 4.0, t.model, true)
+    CreateModelHideExcludingScriptObjects(t.coords.x, t.coords.y, t.coords.z, 4.0, t.model, true)
     for _, m in ipairs(t.lods or {}) do CreateModelHide(t.coords.x, t.coords.y, t.coords.z, 6.0, m, true) end
 end
 
@@ -585,7 +564,9 @@ local function showMap(t)
     for _, m in ipairs(t.lods or {}) do RemoveModelHide(t.coords.x, t.coords.y, t.coords.z, 6.0, m, false) end
 end
 
+local generation = {}
 local function restoreTarget(id)
+    generation[id] = (generation[id] or 0) + 1
     local f = Fallen[id]
     local st = targetById(id)
     if st and IsStructureTarget(st) then
@@ -626,14 +607,25 @@ local function fallTarget(f, isHost)
     end
     local rec = { rubble = {} }
     Fallen[f.id] = rec
+    if not LoadModel(t.model) then
+        if Fallen[f.id] == rec then Fallen[f.id] = nil end
+        return
+    end
+    if Fallen[f.id] ~= rec then SetModelAsNoLongerNeeded(t.model) return end
     hideMap(t)
-    if not LoadModel(t.model) then return end
     local h = math.rad(t.heading or 0.0)
     local right0 = vec3(math.cos(h), math.sin(h), 0.0)
     local fwd0 = vec3(-math.sin(h), math.cos(h), 0.0)
     local up0 = vec3(0.0, 0.0, 1.0)
     local pos0 = t.coords
     rec.obj = CreateObjectNoOffset(t.model, pos0.x, pos0.y, pos0.z, false, false, false)
+    if rec.obj == 0 then
+        SetModelAsNoLongerNeeded(t.model)
+        Fallen[f.id] = nil
+        showMap(t)
+        return
+    end
+    SetEntityCollision(rec.obj,false,true)
     SetEntityRotation(rec.obj, 0.0, 0.0, t.heading or 0.0, 2, true)
     FreezeEntityPosition(rec.obj, true)
     SetEntityLodDist(rec.obj, 1000)
@@ -652,6 +644,7 @@ local function fallTarget(f, isHost)
         SetEntityCoordsNoOffset(rec.obj, pos.x, pos.y, pos.z, false, false, false)
         local rot = RotFromBasis(r, fw, u)
         SetEntityRotation(rec.obj, rot.x, rot.y, rot.z, 2, true)
+        if p >= 1.0 then SetEntityCollision(rec.obj,true,true) end
     end
     local start = GetGameTimer() - (f.elapsed or 0)
     if (f.elapsed or 0) >= f.duration then
@@ -673,6 +666,7 @@ local function fallTarget(f, isHost)
     -- a couple of rubble piles where it stood
     for i, m in ipairs(Config.Explosion.rubble or {}) do
         if IsModelInCdimage(m) and LoadModel(m) then
+            if Fallen[f.id] ~= rec then SetModelAsNoLongerNeeded(m) return end
             local p = f.pivot + f.dir * (1.5 + i * 2.0)
             local ok, z = GetGroundZFor_3dCoord(p.x, p.y, p.z + 3.0, false)
             local o = CreateObjectNoOffset(m, p.x, p.y, ok and z or p.z, false, false, false)
@@ -691,16 +685,13 @@ RegisterNetEvent('abg_c4:detonate', function(d)
     Bombs[d.id] = nil
     if not d.clean then explode(d) end
     for _, f in ipairs(d.falls or {}) do
+        local token = generation[f.id]
         CreateThread(function()
             Wait(450)
-            fallTarget(f, d.host == myServerId)
+            if generation[f.id] == token then fallTarget(f, d.host == myServerId) end
         end)
     end
     for _, b in ipairs(d.burns or {}) do addBurn(b) end
-    for _, f in ipairs(d.falls or {}) do
-        local t = targetById(f.id)
-        if t then lowerBurnsAt(t) end
-    end
 end)
 
 RegisterNetEvent('abg_c4:tpTarget', function(id, support)
@@ -821,15 +812,18 @@ end)
 CreateThread(function()
     while not NetworkIsPlayerActive(PlayerId()) do Wait(500) end
     myServerId = GetPlayerServerId(PlayerId())
+    local before = {}
+    for id,revision in pairs(generation) do before[id] = revision end
     local snap = lib.callback.await('abg_c4:snapshot', false)
     if not snap then return end
     for _, b in ipairs(snap.bombs) do upsert(b) end
-    for _, f in ipairs(snap.falls) do fallTarget(f, false) end
-    for _, b in ipairs(snap.burns or {}) do addBurn(b) end
     for _, f in ipairs(snap.falls) do
-        local t = targetById(f.id)
-        if t then lowerBurnsAt(t) end
+        if before[f.id] == generation[f.id] then
+            f.elapsed = math.max(0,(f.elapsed or 0)-450)
+            fallTarget(f, false)
+        end
     end
+    for _, b in ipairs(snap.burns or {}) do addBurn(b) end
 end)
 
 AddEventHandler('onResourceStop', function(res)

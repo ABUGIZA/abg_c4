@@ -1,11 +1,12 @@
 fx_version 'cerulean'
 game 'gta5'
+this_is_a_map 'yes'
 lua54 'yes'
 
 name 'abg_c4'
 author 'ABUGIZA'
 description 'C4 device: two-hand carry, placement on any floor, wall or pole, timer set on the device, synced countdown, cable defusing, layered explosions, fire, smoke and collapsing map buildings and bridges.'
-version '1.5.0'
+version '2.0.0'
 repository 'https://github.com/ABUGIZA/abg_c4'
 
 dependencies { 'ox_lib', 'ox_inventory', '/onesync' }
@@ -26,7 +27,7 @@ shared_scripts {
 client_scripts {
     'client/assembly.lua',      -- builds the device model from its parts
     'client/carry.lua',         -- using the item: carry, aim, place, set the timer
-    'client/frac/*.lua',        -- generated: baked falls of the pre-broken structures (ABG_FRAC_TRACKS)
+    'shared/joint_slods.lua',   -- combined distant geometry for adjacent collapsed sites
     'client/structures.lua',    -- buildings and bridges: collision while standing, collapse
     'client/world.lua',         -- devices in the world, wires, explosions, fire, smoke, falling props
 }
@@ -36,6 +37,7 @@ server_scripts {
 
 ui_page 'html/index.html'
 files {
+    'client/motion/*.bin',        -- load a track file only while bringing a site into view
     'html/index.html',
     'html/sounds/*.ogg',
     'stream/abg_c4_props.ytyp',

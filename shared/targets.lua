@@ -284,6 +284,17 @@ Config.Targets = {
 for _, t in ipairs(Config.Targets) do
     local s = t.structure and ABG_STRUCTURES and ABG_STRUCTURES[t.structure]
     if s then
+        -- Older northern exports store the zone membership only in the bake.
+        local fr = ABG_FRAC and ABG_FRAC[t.structure]
+        local fb = ABG_FRAC_BAKE and ABG_FRAC_BAKE[t.structure]
+        if fr and fb and fb.kind == 'zones' and not fr.zones then
+            local zones = {axis = fb.axis, deck = t.deckZ, width = t.structure == 'bridge_cnc' and 9.5 or 8, list = {}}
+            for k, scenario in ipairs(fb.scenarios) do
+                zones.list[k] = {scenario.s0, scenario.s1}
+                for _, i in ipairs(scenario.chunks) do fr.chunks[i][6] = k end
+            end
+            fr.zones = zones
+        end
         t.coords = t.coords or s.origin
         t.heading = t.heading or s.heading
         if t.road then                     -- deck line (local) -> world, for switching AI traffic off over it

@@ -171,3 +171,6 @@
 **Map conflicts:** the resource ships edited copies of the game's static collision files around its targets (`stream/struct`). Other maps that edit the same files will conflict.
 
 Credits and licences: [CREDITS.md](CREDITS.md) · Licence: [LICENSE](LICENSE)
+
+### Collapse assets (December 2026)
+Run python source/tools/finish_chunks.py after rebuilding fracture geometry. Regenerate shared distant variants with source/tools/join_slods.py and binary motion with source/tools/pack_motion.py. Run lua source/tools/test_motion.lua from the resource root. Keep the original motion Lua files for offline checks. The client reads the binary tracks on demand. Test near and distant visibility, return, reset, and collision in FiveM before rollout.

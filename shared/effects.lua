@@ -20,30 +20,22 @@ Config.Explosion = {
 }
 
 -- fire and smoke after every explosion: GTA's own particle effects, drawn by every client at the same spot.
--- One smoke column per explosion (one type only, no mixed effects): the densest black plume in the game, tall and
--- visible from very far away and from the air. Flames burn on the ground under the blast, the small ones die first;
--- the smoke keeps rising after the fire. When a structure falls, everything is bigger and lasts longer, and a
--- smaller fire (no second smoke column) starts where its top hits the ground.
+-- Smoke-only plumes follow the actual surface. The second layer is near detail.
 Config.Burn = {
     smoke = {
-        -- the same effect twice, started below the ground: its own tall fire pillar stays under the terrain, only a few
-        -- low flames show at ground level and the thick black smoke rises above it (offsets are scaled with the size)
-        { asset = 'des_shipwreck', name = 'ent_ray_shipwreck_smoke_plume', scale = 5.0, offset = vec3(0.0, 0.0, -16.0) },
-        { asset = 'des_shipwreck', name = 'ent_ray_shipwreck_smoke_plume', scale = 4.2, offset = vec3(1.3, 0.9, -14.0) },
+        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 4.4, offset = vec3(0.0, 0.0, 0.15) },
+        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 2.6, offset = vec3(1.1, -0.8, 0.2), nearOnly = 850.0 },
+        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 7.2, offset = vec3(0.0, 0.0, 9.0), farOnly = 1200.0 },
     },
-    smokeRaised = {                    -- used instead when there is open space under the spot (bridge, roof): no hidden fire
-        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 2.6, offset = vec3(0.0, 0.0, 0.0) },
-    },
-    fire = {                           -- low flames without their own smoke. life = part of the fire time it lasts
-        -- (11 Dec: the owner asked for less fire and the same smoke - these were 0.7 and 0.5)
-        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.4, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
-        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.28, offset = vec3(-1.2, 0.8, 0.0), life = 0.6 },
+    fire = {
+        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.29, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
+        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.19, offset = vec3(-1.2, 0.8, 0.0), life = 0.45 },
     },
     plain = { fire = 75, smoke = 180, size = 1.0 },       -- seconds; size multiplies every scale and offset
     target = { fire = 180, smoke = 420, size = 1.35 },    -- a structure fell
-    glow = { range = 18.0, intensity = 4.5 },             -- flickering orange light while it burns
+    glow = { range = 11.0, intensity = 1.8 },             -- flickering orange light while it burns
     sound = { file = 'fire.ogg', range = 45.0, volume = 0.75 },   -- real recorded fire loop (CREDITS.md)
-    smokeDistance = 6000.0,            -- the smoke is drawn up to this distance (checked at 500 m, 2 km and 5 km)
+    smokeDistance = 6000.0,            -- the smoke is drawn up to this distance (maximum requested range)
     fireDistance = 400.0,              -- flames, glow and fire sound only this close
     maxDrawn = 6,                      -- at most this many burning spots drawn at once per player (nearest first)
 }

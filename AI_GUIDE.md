@@ -238,3 +238,6 @@ invisible walls. The pipeline (Blender 5.2 + Sollumz 2.9 Python libraries `szio`
    - for falls: `c4tp <id> 1`, place at the point, or `c4fall <id>` for a quick check;
    - `c4reset all` afterwards.
 4. Test with a second, non-admin player that every `/c4...` command is refused.
+
+### Collapse assets (December 2026)
+Run python source/tools/finish_chunks.py after rebuilding fracture geometry. Regenerate shared distant variants with source/tools/join_slods.py and binary motion with source/tools/pack_motion.py. Run lua source/tools/test_motion.lua from the resource root. Keep the original motion Lua files for offline checks. The client reads the binary tracks on demand. Test near and distant visibility, return, reset, and collision in FiveM before rollout.
