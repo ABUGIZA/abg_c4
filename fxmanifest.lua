@@ -5,7 +5,7 @@ lua54 'yes'
 name 'abg_c4'
 author 'ABUGIZA'
 description 'C4 device: two-hand carry, placement on any floor, wall or pole, timer set on the device, synced countdown, cable defusing, layered explosions, fire, smoke and collapsing map buildings and bridges.'
-version '1.4.0'
+version '1.5.0'
 repository 'https://github.com/ABUGIZA/abg_c4'
 
 dependencies { 'ox_lib', 'ox_inventory', '/onesync' }
