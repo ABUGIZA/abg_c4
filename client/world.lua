@@ -4,6 +4,10 @@
 local Bombs = {}          -- id -> { data, endsAt (local ms), dev, zone, nextBeep }
 local Fallen = {}         -- target id -> { obj, rubble = {} }
 local Burns = {}          -- burning spots: { id, coords, size, startAt, fireLen, fireEnd, smokeEnd (local ms), smokeFx, fireFx, heat }
+-- target id -> { from, to }: a tipping prop that met the map before lying down. The server puts its landing fire
+-- where the top of a full fall would be (from); the top is at `to` instead, or nowhere on the ground (to = nil: it
+-- leans on what it met; seen 13 Dec: the port tank leant on the shed roof and the fire burnt on that roof 7 m away)
+local TipEnds = {}
 local busyCut = false
 local myServerId = GetPlayerServerId(PlayerId())
 
@@ -354,6 +358,19 @@ end
 -- slipped between the fallen beams to the floor under the pile, which hid the flames and left only the smoke
 -- (seen 13 Dec on the rail bridge: burning at z 10.9 under the rubble, no flame visible from any side).
 local function dropBurn(b)
+    if b.noSmoke and not b.tipChecked then
+        for _, e in pairs(TipEnds) do
+            if #(vec2(b.raw.x, b.raw.y) - vec2(e.from.x, e.from.y)) < 1.0 then
+                b.tipChecked = true
+                if not e.to then                      -- nothing came down there: no landing fire
+                    b.fireEnd, b.smokeEnd = GetGameTimer(), GetGameTimer()
+                    return
+                end
+                b.raw = e.to
+                break
+            end
+        end
+    end
     local c = b.raw
     local top = CollapseSurfaceCeiling(c) or (c.z + 1.0)
     local at = burnFloor(c.x, c.y, top)
@@ -566,11 +583,13 @@ end
 local function hideMap(t)
     CreateModelHideExcludingScriptObjects(t.coords.x, t.coords.y, t.coords.z, 4.0, t.model, true)
     for _, m in ipairs(t.lods or {}) do CreateModelHide(t.coords.x, t.coords.y, t.coords.z, 6.0, m, true) end
+    for _, h in ipairs(t.hideModels or {}) do CreateModelHide(h.at.x, h.at.y, h.at.z, h.r, h.model, true) end
 end
 
 local function showMap(t)
     RemoveModelHide(t.coords.x, t.coords.y, t.coords.z, 4.0, t.model, false)
     for _, m in ipairs(t.lods or {}) do RemoveModelHide(t.coords.x, t.coords.y, t.coords.z, 6.0, m, false) end
+    for _, h in ipairs(t.hideModels or {}) do RemoveModelHide(h.at.x, h.at.y, h.at.z, h.r, h.model, false) end
 end
 
 local generation = {}
@@ -588,6 +607,7 @@ local function restoreTarget(id)
         for _, o in ipairs(f.rubble) do if DoesEntityExist(o) then DeleteEntity(o) end end
     end
     Fallen[id] = nil
+    TipEnds[id] = nil
     local t = targetById(id)
     if t then showMap(t) SetPropContact(t,"standing") end
 end
@@ -596,28 +616,55 @@ end
 -- under half its height up to its top, and its front and sides), in steps of 2 degrees; the first hit ends the turn
 -- there and it leans on what it met. (Seen 13 Dec 2026: the Sandy Shores water tower fell through the shed beside it.)
 -- Map collision only (buildings, walls, the ground): fences and other props give way to it.
+-- Points every 5 % of its height from 30 % up, and at every step the lines of its body in the new pose too: with
+-- points 9 m apart the Cypress pylon swung through the side of the rail bridge's truss between them (13 Dec 2026).
 local function tipLimit(t, f, obj, pos0, axis)
     local mn, mx = GetModelDimensions(t.model)
     local r = math.min(3.0, math.max(-mn.x, -mn.y, mx.x, mx.y) * 0.8)
     local H = t.height or 10.0
     local side = vec3(axis.x, axis.y, 0.0)
-    local pts = {}
-    for _, k in ipairs({ 0.45, 0.6, 0.75, 0.9, 1.0 }) do
-        local o = pos0 + vec3(0.0, 0.0, H * k) - f.pivot
-        local w = math.min(r, H * k * 0.5)
+    -- its body: as wide as its feet (from the centre of mass to the farthest support) up to bodyTop of its height,
+    -- the wide top (a tank, the windmill's wheel) above (the Grapeseed windmill's slim tower stands 1.5 m from the
+    -- barn's eaves: a body as wide as its wheel all the way down met them before it moved, 13 Dec 2026)
+    local h = math.rad(t.heading or 0.0)
+    local com = t.com or vec3(0.0, 0.0, 0.0)
+    local c0 = pos0 + vec3(math.cos(h), math.sin(h), 0.0) * com.x + vec3(-math.sin(h), math.cos(h), 0.0) * com.y
+    local spread = 0.0
+    for _, s in ipairs(t.supports or {}) do spread = math.max(spread, #(vec2(s.x, s.y) - vec2(com.x, com.y))) end
+    local foot, kTop = math.min(r, spread > 0.0 and spread or r), t.bodyTop or 0.6
+    local function width(k) return k < kTop and foot or r end
+    local function at(k) return c0 + vec3(0.0, 0.0, H * k) - f.pivot end
+    local pts, lines = {}, {}
+    for _, seg in ipairs({ { 0.3, kTop, foot }, { kTop, 1.0, r } }) do
+        local a, b, w = at(seg[1]), at(seg[2]), seg[3]
+        lines[#lines + 1] = { a, b }
+        lines[#lines + 1] = { a + f.dir * w, b + f.dir * w }
+        lines[#lines + 1] = { a + side * w, b + side * w }
+        lines[#lines + 1] = { a - side * w, b - side * w }
+    end
+    for n = 0, 14 do
+        local k = 0.3 + n * 0.05
+        local o, w = at(k), width(k)
         pts[#pts + 1] = o
         pts[#pts + 1] = o + f.dir * w
         pts[#pts + 1] = o + side * w
         pts[#pts + 1] = o - side * w
     end
+    local function probe(p0, p1)
+        local ray = StartExpensiveSynchronousShapeTestLosProbe(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 1, obj, 7)
+        local _, hit, at, _, ent = GetShapeTestResult(ray)
+        if hit == 1 or hit == true then return at, ent end
+    end
     local steps = math.max(1, math.ceil(f.angle / 2.0))
     for i = 1, steps do
         local a0, a1 = math.rad(f.angle) * (i - 1) / steps, math.rad(f.angle) * i / steps
         for _, o in ipairs(pts) do
-            local p0, p1 = f.pivot + rotate(o, axis, a0), f.pivot + rotate(o, axis, a1)
-            local ray = StartExpensiveSynchronousShapeTestLosProbe(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 1, obj, 7)
-            local _, hit = GetShapeTestResult(ray)
-            if hit == 1 or hit == true then return f.angle * (i - 1) / steps end
+            local at, ent = probe(f.pivot + rotate(o, axis, a0), f.pivot + rotate(o, axis, a1))
+            if at then return f.angle * (i - 1) / steps, at, ent end
+        end
+        for _, l in ipairs(lines) do
+            local at, ent = probe(f.pivot + rotate(l[1], axis, a1), f.pivot + rotate(l[2], axis, a1))
+            if at then return f.angle * (i - 1) / steps, at, ent end
         end
     end
     return f.angle
@@ -672,15 +719,63 @@ local function fallTarget(f, isHost)
     SetEntityLodDist(rec.obj, 1000)
     SetModelAsNoLongerNeeded(t.model)
 
+    -- the map's collision around it first: a player far away has none loaded there, and the ground under the edge
+    -- and what it meets below were missing - it tipped through the buildings beside it for him
+    local untilT = GetGameTimer() + 3000
+    repeat
+        RequestCollisionAtCoord(pos0.x, pos0.y, pos0.z)
+        if HasCollisionLoadedAroundEntity(rec.obj) then break end
+        Wait(0)
+    until GetGameTimer() > untilT
+    if Fallen[f.id] ~= rec or not DoesEntityExist(rec.obj) then return end
+
     -- tip over the real ground under the edge (some props have their origin above the ground, e.g. pylons on slopes)
     local okG, gz = GetGroundZFor_3dCoord(f.pivot.x, f.pivot.y, f.pivot.z + 2.0, false)
     if okG and math.abs(gz - f.pivot.z) < 15.0 then f.pivot = vec3(f.pivot.x, f.pivot.y, gz) end
     local axis = vec3(-f.dir.y, f.dir.x, 0.0)
-    local offset0 = pos0 - f.pivot
+    local H = t.height or 10.0
+    local landing0 = f.pivot + f.dir * (H * 0.85)            -- where the server burns its top (a full fall)
     local full = f.angle
-    f.angle = tipLimit(t, f, rec.obj, pos0, axis)
-    if f.angle < full then
-        print(('[abg_c4] %s tips %.0f of %.0f degrees: it meets the map there'):format(t.id, f.angle, full))
+    local at, ent
+    f.angle, at, ent = tipLimit(t, f, rec.obj, pos0, axis)
+    -- held up before it moved (the Grapeseed windmill's broken leg faces the barn's eaves 1 m away, 13 Dec 2026):
+    -- it falls the nearest way that is free instead, around its foot on that side
+    local turned = false
+    if f.angle < 6.0 and full > 6.0 then
+        local h = math.rad(t.heading or 0.0)
+        local com = t.com or vec3(0.0, 0.0, 0.0)
+        local c0 = pos0 + vec3(math.cos(h), math.sin(h), 0.0) * com.x + vec3(-math.sin(h), math.cos(h), 0.0) * com.y
+        local reach = #(vec2(f.pivot.x, f.pivot.y) - vec2(c0.x, c0.y))
+        local best
+        for _, deg in ipairs({ 30, -30, 60, -60, 90, -90, 135, -135, 180 }) do
+            local a = math.rad(deg)
+            local d = vec3(f.dir.x * math.cos(a) - f.dir.y * math.sin(a), f.dir.x * math.sin(a) + f.dir.y * math.cos(a), 0.0)
+            local g = { pivot = vec3(c0.x + d.x * reach, c0.y + d.y * reach, f.pivot.z), dir = d, angle = full }
+            local ax = vec3(-d.y, d.x, 0.0)
+            local ang, at2, ent2 = tipLimit(t, g, rec.obj, pos0, ax)
+            if not best or ang > best.angle then best = { g = g, ax = ax, angle = ang, at = at2, ent = ent2 } end
+            if ang >= 30.0 then break end
+        end
+        if best and best.angle > f.angle then
+            f.pivot, f.dir, axis, f.angle, at, ent = best.g.pivot, best.g.dir, best.ax, best.angle, best.at, best.ent
+            turned = true
+        end
+    end
+    local offset0 = pos0 - f.pivot
+    if f.angle < full or turned then
+        local kind = (ent and ent ~= 0 and DoesEntityExist(ent)) and GetEntityType(ent) or 0
+        print(('[abg_c4] %s tips %.0f of %.0f degrees%s: it meets the map there (%.1f %.1f %.1f, entity type %d)'):format(
+            t.id, f.angle, full, turned and ' (the way it leant was blocked: turned)' or '',
+            at and at.x or 0, at and at.y or 0, at and at.z or 0, kind))
+        local top = f.pivot + rotate(pos0 + vec3(0.0, 0.0, H * 0.85) - f.pivot, axis, math.rad(f.angle))
+        -- under half way down it only leans: its top is up on what it met. Its top burns only where it lies on the
+        -- map (within 3 m above it), never on the prop up in the air
+        local ray = StartExpensiveSynchronousShapeTestLosProbe(top.x, top.y, top.z + 0.5, top.x, top.y, top.z - 3.0, 1, rec.obj, 7)
+        local _, down = GetShapeTestResult(ray)
+        TipEnds[t.id] = {
+            from = landing0,
+            to = (f.angle >= 45.0 and (down == 1 or down == true)) and top or nil,
+        }
     end
     local function pose(p)
         local a = math.rad(f.angle) * p
@@ -965,6 +1060,32 @@ RegisterNetEvent('abg_c4:probe', function(sx, sy)
     end
     print(('[abg_c4] probe %.3f %.3f: hit %.2f %.2f %.2f type=%d model=%d%s'):format(sx, sy, at.x, at.y, at.z,
         kind, model, gap))
+end)
+
+-- admin test: the collision layers at a spot (c4col). Map collision (flag 1: buildings, the ground, and the collision
+-- objects this resource places) over a square of half-size r around x y, every 0.25 m: each surface going down from
+-- z + 12 to z - 1 (t3 = an object), printed for points whose top surface is more than 0.3 m above z. Used to find
+-- collision a fallen prop leaves standing (13 Dec 2026: the port tank's whole collision stood where it had been).
+RegisterNetEvent('abg_c4:collisionScan', function(x, y, z, r)
+    for dx = -r, r, 0.25 do
+        for dy = -r, r, 0.25 do
+            local top, hits, first = z + 12.0, {}, nil
+            for _ = 1, 6 do
+                local ray = StartExpensiveSynchronousShapeTestLosProbe(x + dx, y + dy, top, x + dx, y + dy, z - 1.0, 1, 0, 7)
+                local _, hit, at, _, e = GetShapeTestResult(ray)
+                if not (hit == 1 or hit == true) then break end
+                local kind = (e and e ~= 0 and DoesEntityExist(e)) and GetEntityType(e) or 0
+                hits[#hits + 1] = ('%.2f%s'):format(at.z - z, kind ~= 0 and ('(t%d)'):format(kind) or '')
+                first = first or (at.z - z)
+                top = at.z - 0.05
+            end
+            if first and first > 0.3 then
+                print(('[abg_c4] col %.2f %.2f: %s'):format(dx, dy, table.concat(hits, ' ')))
+            end
+        end
+        Wait(0)
+    end
+    print(('[abg_c4] col done at %.1f %.1f %.1f r=%.1f'):format(x, y, z, r))
 end)
 
 -- admin test camera: look at the newest fire/smoke from a distance (0 = back to normal)

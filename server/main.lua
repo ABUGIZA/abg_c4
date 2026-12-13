@@ -697,6 +697,16 @@ lib.addCommand('c4probe', {
     TriggerClientEvent('abg_c4:probe', src, args.x, args.y)
 end)
 
+lib.addCommand('c4col', {
+    help = 'abg_c4: test - the collision layers around a spot (F8 console)', restricted = Config.AdminGroup,
+    params = {
+        { name = 'x', type = 'number' }, { name = 'y', type = 'number' }, { name = 'z', type = 'number' },
+        { name = 'r', type = 'number', help = 'half-size of the square, m' },
+    },
+}, function(src, args)
+    TriggerClientEvent('abg_c4:collisionScan', src, args.x, args.y, args.z, args.r)
+end)
+
 lib.addCommand('c4look', { help = 'abg_c4: test camera - look at the nearest device (toggle)', restricted = Config.AdminGroup }, function(src)
     TriggerClientEvent('abg_c4:lookBomb', src)
 end)

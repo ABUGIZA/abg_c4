@@ -50,7 +50,7 @@ Config.Targets = {
         id = 'windmill_grapeseed', label = 'Grapeseed farm windmill', model = `prop_rural_windmill`,
         coords = vec3(2479.087, 4966.053, 43.325), heading = -74.9,
         supports = { vec3(0.6, 0.6, 0.0), vec3(-0.6, 0.6, 0.0), vec3(0.6, -0.6, 0.0), vec3(-0.6, -0.6, 0.0) },
-        com = vec3(0.0, 0.0, 5.0), height = 11.2, zone = 10.0,
+        com = vec3(0.0, 0.0, 5.0), height = 11.2, zone = 10.0, bodyTop = 0.85,   -- a slim tower under its wheel
         lods = { `prop_rural_windmill_l1`, `prop_rural_windmill_l2` },
     },
     {
@@ -58,6 +58,11 @@ Config.Targets = {
         coords = vec3(912.426, -2552.417, 31.329), heading = 84.6,
         supports = { vec3(-8.88, -8.92, 0.0), vec3(-8.88, -0.02, 0.0), vec3(0.0, -8.92, 0.0), vec3(0.0, -0.02, 0.0) },
         com = vec3(-4.44, -4.47, 20.0), height = 60.0, zone = 22.0, supportHeight = 14.0,
+        -- the two spans of power line it carries (each runs from it to the next pylon): they hung in the air after it fell
+        hideModels = {
+            { model = `id1_18_cablemesh127931_hvhvy`, at = vec3(985.8, -2555.4, 69.2), r = 2.0 },
+            { model = `id1_18_cablemesh127924_hvhvy`, at = vec3(808.8, -2536.8, 68.6), r = 2.0 },
+        },
     },
 
     -- buildings and bridges of the map (structure = id in shared/structures.lua: position, rotation and models come from

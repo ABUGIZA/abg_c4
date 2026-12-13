@@ -16,7 +16,9 @@ FILES = {
     'tower_sandy': ['cs4_05_0'],
     'tower_mirror': ['hw1_rd_10','hei_hw1_rd_10'],
     'tower_port': ['po1_04_2'],
-    'tank_port': ['po1_03_5','hi@po1_03_5'],
+    # online the heist pack's copies replace the port's base files (update.rpf: hei_po1_03_5, hi@hei_po1_03_5);
+    # with only the base files trimmed the tank's whole collision stayed standing after it fell (seen 13 Dec 2026)
+    'tank_port': ['po1_03_5','hi@po1_03_5','hei_po1_03_5','hi@hei_po1_03_5'],
     'pylon_cypress': ['id1_rd_0','hi@id1_rd_0'],
 }
 
@@ -58,7 +60,7 @@ def main(original,world,port,out):
                 take = [i for i,pr in enumerate(c.geometry_primitives) if select(sid,v[list(pr.vertices)])]
                 if not take: continue
                 total += len(take)
-                if not key.startswith('hei_'):
+                if 'hei_' not in key:          # the same shapes again: the contact object takes them once
                     g,lo,hi = local_child(c,take,inv)
                     pieces.append(g)
                     minimum.append(lo)
