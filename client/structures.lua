@@ -34,7 +34,9 @@ end
 -- math.huge when nothing is found within 40 m (then it is usually buried or under water).
 -- Third result: it rests only off to one side of its middle, with more than 2 m of air under the middle - a piece
 -- that would tip off (seen 13 Dec 2026: ls_bridge_steel piece 278 held 23 m up by one corner on the centre pier).
-function ABG_AirGap(e)
+-- flags: what counts as under it (default 1 | 16: the map and objects; 1 = the map only).
+function ABG_AirGap(e, flags)
+    flags = flags or (1 | 16)
     local mn, mx = GetModelDimensions(GetEntityModel(e))
     local pts, low = {}, math.huge
     for ix = 0, 3 do for iy = 0, 3 do for iz = 0, 3 do
@@ -48,7 +50,7 @@ function ABG_AirGap(e)
         local w = pt.w
         if w.z < low + 0.6 then
             -- from just above the underside, so something already touching reads <= 0
-            local h = StartExpensiveSynchronousShapeTestLosProbe(w.x, w.y, w.z + 0.5, w.x, w.y, w.z - 40.0, 1 | 16, e, 7)
+            local h = StartExpensiveSynchronousShapeTestLosProbe(w.x, w.y, w.z + 0.5, w.x, w.y, w.z - 40.0, flags, e, 7)
             local _, hit, at = GetShapeTestResult(h)
             if hit == 1 or hit == true then
                 local g = w.z - at.z
@@ -63,7 +65,7 @@ function ABG_AirGap(e)
     if sx0 <= sx1 and (sx0 > 0.3 or sx1 < -0.3 or sy0 > 0.3 or sy1 < -0.3) then
         -- the middle (the piece's own origin) is outside what holds it up: how much air is under the middle?
         local c = GetEntityCoords(e)      -- from its own height: ground rising under the middle (a slope) is found too
-        local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, math.max(c.z, low + 0.5), c.x, c.y, low - 40.0, 1 | 16, e, 7)
+        local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, math.max(c.z, low + 0.5), c.x, c.y, low - 40.0, flags, e, 7)
         local _, hit, at = GetShapeTestResult(h)
         tips = not (hit == 1 or hit == true) or low - at.z > 2.0
     end
@@ -799,20 +801,24 @@ end
 -- scene, removed with it.
 -- And abg_st_<sid>_floor (source/tools/floor_patch.py): a drawn floor over the footprint of a structure that stood on a
 -- hole of the map's ground (the church, the culvert, the taco shop, the FIB tower: grey sky showed through the ground).
+-- Looked up when first needed, not when this script starts: after "restart abg_c4" with players in, the script starts
+-- before the resource's models are mounted, and a check then finds none of them (seen 13 Dec 2026: no ground under
+-- ls_bridge_river after a restart, the player fell out of the world on its west bank). Not kept while none is found.
 local GROUND_MODELS = {}
-for sid in pairs(ABG_STRUCTURES or {}) do
+local function groundModels(sid)
+    if GROUND_MODELS[sid] then return GROUND_MODELS[sid] end
+    local list = {}
     for _, kind in ipairs({ 'rest', 'floor' }) do
         local m = GetHashKey(('abg_st_%s_%s'):format(sid, kind))
-        if IsModelInCdimage(m) then
-            GROUND_MODELS[sid] = GROUND_MODELS[sid] or {}
-            table.insert(GROUND_MODELS[sid], m)
-        end
+        if IsModelInCdimage(m) then list[#list + 1] = m end
     end
+    if #list > 0 then GROUND_MODELS[sid] = list end
+    return list
 end
 
 local function spawnGround(st)
     st.ground = st.ground or {}
-    for _,m in ipairs(GROUND_MODELS[st.sid] or {}) do
+    for _,m in ipairs(groundModels(st.sid)) do
         local e = spawnLocal(m, st.s.origin, st.s.q)
         if e then
             SetEntityLodDist(e, 500)
@@ -874,10 +880,59 @@ local function inFallen(st, w)
     return false
 end
 
+-- Pieces that did not fall and are still held up: from what holds (a piece outside the part that fell or in a zone
+-- still standing, a piece on the ground, one resting on the map itself), on through the cut faces the pieces share
+-- (the support graph of fracbuild.py). A piece is held once its faces with held pieces add up to HOLD_AREA m2: a
+-- piece joined to what stands by a sliver only, or only to pieces that fell, is not. (Seen 13 Dec 2026: without this
+-- the sweep below hid the stumps of ls_bridge_vinewood's arch on its piers and the deck slabs of ls_bridge_river's
+-- west approach, held by 3-7 m2 faces each, because there is air under them - and opened holes in the ground there.)
+local HOLD_AREA = 1.0
+local function heldPieces(st, moved)
+    local fr = st.fr
+    if not st.faces then
+        st.faces = {}
+        for _, ct in ipairs(fr.contacts or {}) do
+            local a, b, area = ct[1], ct[2], ct[3]
+            st.faces[a] = st.faces[a] or {}
+            st.faces[b] = st.faces[b] or {}
+            table.insert(st.faces[a], { b, area })
+            table.insert(st.faces[b], { a, area })
+        end
+    end
+    local held, open, n = {}, {}, 0
+    for ci, group in pairs(st.groups) do
+        local e, c = group[1], fr.chunks[ci]
+        if not moved[ci] and c and DoesEntityExist(e) and IsEntityVisible(e) then
+            if not inFallen(st, GetEntityCoords(e)) or (fr.zones and (c[6] or 0) ~= 0) or (c[4] & 2) ~= 0
+                or ABG_AirGap(e, 1) <= LEFT_GAP then
+                held[ci] = true
+            else
+                open[#open + 1] = ci
+            end
+            n = n + 1
+            if n % 20 == 0 then Wait(0) end
+        end
+    end
+    repeat
+        local changed = false
+        for k = #open, 1, -1 do
+            local ci, area = open[k], 0.0
+            for _, f in ipairs(st.faces[ci] or {}) do
+                if held[f[1]] then area = area + f[2] end
+            end
+            if area >= HOLD_AREA then
+                held[ci], changed = true, true
+                table.remove(open, k)
+            end
+        end
+    until not changed
+    return held
+end
+
 -- What a fall leaves in the air: map objects fixed on the structure that its hide lists miss (lamps, boxes, signs,
--- seen floating 11-19 m up over bridge_river on 13 Dec 2026), and fixed pieces beside a fallen zone left with
--- nothing under them (seen 1-8.75 m up there). Anything visible inside the fallen part with more than 1 m of air
--- under it is hidden; the map objects come back with the structure (fracRestore).
+-- seen floating 11-19 m up over bridge_river on 13 Dec 2026), and fixed pieces beside a fallen zone no longer held
+-- (heldPieces). Anything of those visible inside the fallen part with more than 1 m of air under it is hidden; the map
+-- objects come back with the structure (fracRestore).
 local function sweepLeftovers(st, scene)
     local mine, moved = {}, {}
     for ci, group in pairs(st.groups) do
@@ -889,13 +944,16 @@ local function sweepLeftovers(st, scene)
     end
     local zoneOf = {}
     for ci, c in ipairs(st.fr.chunks) do zoneOf[ci] = c[6] end
+    local held = heldPieces(st, moved)
+    if not (st.rec.alive and scene == st.scene) then return end
     st.swept = st.swept or {}
     local list = {}
     for _, e in ipairs(GetGamePool('CObject')) do
         if IsEntityVisible(e) and inFallen(st, GetEntityCoords(e)) then
             local ci = mine[e]
-            -- ours: only fixed pieces (moved ones were just settled; a standing zone's pieces hold each other up)
-            if (ci and not moved[ci] and (not st.fr.zones or (zoneOf[ci] or 0) == 0))
+            -- ours: only fixed pieces no longer held (moved ones were just settled; a standing zone's pieces hold each
+            -- other up)
+            if (ci and not moved[ci] and not held[ci] and (not st.fr.zones or (zoneOf[ci] or 0) == 0))
                 or (not ci and not IsEntityAMissionEntity(e)) then
                 list[#list + 1] = { e = e, ci = ci, z = GetEntityCoords(e).z }
             end
