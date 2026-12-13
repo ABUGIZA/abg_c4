@@ -1,5 +1,5 @@
 """Blender test of exported YDR contacts, independent of the bake.
-Sample corners, edge midpoints and centroids against all visible submodels.
+Use a 65 mm tolerance after export and reverse-face separation. Sample corners, edge midpoints and centroids against all visible submodels.
 """
 import sys
 import re
@@ -24,7 +24,7 @@ def audit(line):
     t = v[[list(p.vertices) for p in child.geometry_primitives]]
     assert t.shape[1:]==(3,3)
     pts = np.concatenate((v,t.mean(1),((t+np.roll(t,1,axis=1))*.5).reshape(-1,3)))
-    bad = sum(tree.find_nearest(point,.25)[0] is None for point in pts.tolist())
+    bad = sum(tree.find_nearest(point,.065)[0] is None for point in pts.tolist())
     if bad: print('unsupported',models[0],bad,flush=True)
     return 1,len(pts),bad
 
@@ -39,3 +39,4 @@ if __name__=='__main__':
         total += counts
     print('bodies samples unsupported',*total,flush=True)
     assert total[0]>0 and total[2]==0
+

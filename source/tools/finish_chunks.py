@@ -58,7 +58,7 @@ def surface(drawables):
                            for d in drawables for ms in d.models.values() for m in ms for g in m.geometries])
 
 
-def fit(d, mesh):
+def fit(d, mesh, tolerance=0.24):
     """Restrict chunk collision to actual surfaces. Split long triangles at
     mixed boundaries so their supported portion survives."""
     tree = BVHTree.FromPolygons(mesh.reshape(-1, 3).tolist(), np.arange(mesh.size//3).reshape(-1, 3).tolist(), all_triangles=True)
@@ -66,7 +66,7 @@ def fit(d, mesh):
     changed = False
 
     def supported(p):
-        return tree.find_nearest(tuple(p), 0.24)[0] is not None
+        return tree.find_nearest(tuple(p), tolerance)[0] is not None
 
     def visit(t, mat, depth=0):
         nonlocal changed

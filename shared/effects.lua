@@ -33,7 +33,7 @@ Config.Burn = {
     },
     plain = { fire = 75, smoke = 180, size = 1.0 },       -- seconds; size multiplies every scale and offset
     target = { fire = 180, smoke = 420, size = 1.35 },    -- a structure fell
-    glow = { range = 11.0, intensity = 1.8 },             -- flickering orange light while it burns
+    glow = { range = 11.0, intensity = 1.8 },             -- steady light on nearby rubble
     sound = { file = 'fire.ogg', range = 45.0, volume = 0.75 },   -- real recorded fire loop (CREDITS.md)
     smokeDistance = 6000.0,            -- the smoke is drawn up to this distance (maximum requested range)
     fireDistance = 400.0,              -- flames, glow and fire sound only this close

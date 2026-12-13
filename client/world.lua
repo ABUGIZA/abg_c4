@@ -366,7 +366,7 @@ local function addBurn(b)
         id = 'burn' .. burnSeq, raw = b.coords, coords = b.coords, supported = false,
         size = cfg.size * (b.landing and 0.75 or 1.0), noSmoke = b.landing,
         startAt = now + (b.delay or 0), fireLen = cfg.fire * 1000, fireEnd = now + b.fire, smokeEnd = now + b.smoke,
-        smokeFx = {}, fireFx = {}, heat = 0.0, dist = 1e9, seed = burnSeq * 1.37,
+        smokeFx = {}, fireFx = {}, heat = 0.0, dist = 1e9,
     }
     Burns[#Burns + 1] = burn
 end
@@ -443,19 +443,21 @@ CreateThread(function()
     end
 end)
 
--- flickering orange light from the flames (lights the ground, walls and the smoke at night)
+-- Keep the light on nearby rubble stable. The particle itself supplies
+-- the flame animation. Smooth changes of intensity as layers expire.
 CreateThread(function()
     local g = Config.Burn.glow
     while true do
         local any = false
-        local t = GetGameTimer() / 1000.0
+        local blend = 1.0 - math.exp(-GetFrameTime() * 6.0)
         for _, b in ipairs(Burns) do
-            if b.heat > 0 then
+            local target = b.heat > 0 and (0.35 + 0.65*b.heat) or 0.0
+            b.glow = b.glow or 0.0
+            b.glow = b.supported and (b.glow + (target-b.glow)*blend) or 0.0
+            if target > 0 or b.glow > 0.005 then
                 any = true
-                local seed = b.seed
-                local f = 0.82 + 0.06 * math.sin(t * 3.1 + seed) + 0.03 * math.sin(t * 5.7 + seed * 2.0)
                 local c = b.coords
-                DrawLightWithRange(c.x, c.y, c.z + 1.4 * b.size, 255, 118 + math.floor(30 * f), 38, g.range * b.size, g.intensity * f * (0.35 + 0.65 * b.heat))
+                DrawLightWithRange(c.x,c.y,c.z+1.4*b.size,255,143,38,g.range*b.size,g.intensity*b.glow)
             end
         end
         Wait(any and 0 or 300)
