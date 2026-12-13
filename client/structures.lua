@@ -29,6 +29,47 @@ local function qrot(q, v)
     return vec3(v.x + w * tx + (y * tz - z * ty), v.y + w * ty + (z * tx - x * tz), v.z + w * tz + (x * ty - y * tx))
 end
 
+-- Air under an object: the distance from its lowest part down to what the game's collision finds (map, objects),
+-- measured from a grid of points over the underside of its box. <= 0 when it rests on or is sunk into something,
+-- math.huge when nothing is found within 40 m (then it is usually buried or under water).
+-- Third result: it rests only off to one side of its middle, with more than 2 m of air under the middle - a piece
+-- that would tip off (seen 13 Dec 2026: ls_bridge_steel piece 278 held 23 m up by one corner on the centre pier).
+function ABG_AirGap(e)
+    local mn, mx = GetModelDimensions(GetEntityModel(e))
+    local pts, low = {}, math.huge
+    for ix = 0, 3 do for iy = 0, 3 do for iz = 0, 3 do
+        local lx, ly = mn.x + (mx.x - mn.x) * ix / 3, mn.y + (mx.y - mn.y) * iy / 3
+        local w = GetOffsetFromEntityInWorldCoords(e, lx, ly, mn.z + (mx.z - mn.z) * iz / 3)
+        pts[#pts + 1] = { w = w, x = lx, y = ly }
+        if w.z < low then low = w.z end
+    end end end
+    local gap, sx0, sx1, sy0, sy1 = math.huge, math.huge, -math.huge, math.huge, -math.huge
+    for _, pt in ipairs(pts) do
+        local w = pt.w
+        if w.z < low + 0.6 then
+            -- from just above the underside, so something already touching reads <= 0
+            local h = StartExpensiveSynchronousShapeTestLosProbe(w.x, w.y, w.z + 0.5, w.x, w.y, w.z - 40.0, 1 | 16, e, 7)
+            local _, hit, at = GetShapeTestResult(h)
+            if hit == 1 or hit == true then
+                local g = w.z - at.z
+                gap = math.min(gap, g)
+                if g <= 0.3 then
+                    sx0, sx1, sy0, sy1 = math.min(sx0, pt.x), math.max(sx1, pt.x), math.min(sy0, pt.y), math.max(sy1, pt.y)
+                end
+            end
+        end
+    end
+    local tips = false
+    if sx0 <= sx1 and (sx0 > 0.3 or sx1 < -0.3 or sy0 > 0.3 or sy1 < -0.3) then
+        -- the middle (the piece's own origin) is outside what holds it up: how much air is under the middle?
+        local c = GetEntityCoords(e)      -- from its own height: ground rising under the middle (a slope) is found too
+        local h = StartExpensiveSynchronousShapeTestLosProbe(c.x, c.y, math.max(c.z, low + 0.5), c.x, c.y, low - 40.0, 1 | 16, e, 7)
+        local _, hit, at = GetShapeTestResult(h)
+        tips = not (hit == 1 or hit == true) or low - at.z > 2.0
+    end
+    return gap, #(mx - mn), tips
+end
+
 local function setPose(e, pos, q)
     SetEntityCoordsNoOffset(e, pos.x, pos.y, pos.z, false, false, false)
     SetEntityQuaternion(e, q[1], q[2], q[3], q[4])
@@ -295,6 +336,9 @@ end
 -- far models (LOD, drawn from roughly 100 m on): CreateModelHide does not reach them (checked in game), a model swap
 -- does - so while a structure is down they are swapped for an empty building model of this resource (abg_empty:
 -- draws nothing, no collision; a prop as stand-in crashed the game).
+-- The swaps are made to survive a map reload (CreateModelSwap's last argument, bSurviveMapReload): made without it,
+-- a swap is lost when its far model streams out and back in, and the standing structure is drawn again from ~100 m
+-- (seen 13 Dec 2026: ls_bridge_rail whole from 110-300 m over its own rubble, bridge_river's rails across its spans).
 local LOD_STANDIN = `abg_empty`
 local NIGHT_STANDIN = `abg_empty_t`
 
@@ -354,7 +398,7 @@ local function updateBlocks(sid, mask)
                         if current ~= revision then break end
                         if active[k] then clearSwap(k,active[k]) end
                         local p = l.pos
-                        CreateModelSwap(p.x,p.y,p.z,3.0,l.model,l.swap,false)
+                        CreateModelSwap(p.x,p.y,p.z,3.0,l.model,l.swap,true)
                         active[k] = l
 
                     else
@@ -386,7 +430,8 @@ local function hideMap(s, on)
     for _,l in ipairs(s.lods) do
         if not l.emissive or Config.Collapse.swapNightSlods then
             local fn = on and CreateModelSwap or RemoveModelSwap
-            fn(l.pos.x,l.pos.y,l.pos.z,3.0,l.model,l.emissive and NIGHT_STANDIN or LOD_STANDIN,false)
+            -- last argument: CreateModelSwap's bSurviveMapReload (see LOD_STANDIN), RemoveModelSwap's bLazy
+            fn(l.pos.x,l.pos.y,l.pos.z,3.0,l.model,l.emissive and NIGHT_STANDIN or LOD_STANDIN,on)
         end
     end
     if on and not (ABG_FRAC[SID_OF[s]] and ABG_FRAC[SID_OF[s]].zones) then updateBlocks(SID_OF[s],1) end
@@ -748,12 +793,42 @@ local function fireOutOverZone(s, fr, zones)
     end
 end
 
+-- What a structure leaves standing when it falls, built by source/tools/rest_ground.py: abg_st_<sid>_rest, the
+-- collision of the ground the map still draws there (its collision was in the structure's collision object, dropped
+-- with the fall: under ls_bridge_river's bed a player fell out of the world, 13 Dec 2026). Spawned with the fallen
+-- scene, removed with it.
+-- And abg_st_<sid>_floor (source/tools/floor_patch.py): a drawn floor over the footprint of a structure that stood on a
+-- hole of the map's ground (the church, the culvert, the taco shop, the FIB tower: grey sky showed through the ground).
+local GROUND_MODELS = {}
+for sid in pairs(ABG_STRUCTURES or {}) do
+    for _, kind in ipairs({ 'rest', 'floor' }) do
+        local m = GetHashKey(('abg_st_%s_%s'):format(sid, kind))
+        if IsModelInCdimage(m) then
+            GROUND_MODELS[sid] = GROUND_MODELS[sid] or {}
+            table.insert(GROUND_MODELS[sid], m)
+        end
+    end
+end
+
+local function spawnGround(st)
+    st.ground = st.ground or {}
+    for _,m in ipairs(GROUND_MODELS[st.sid] or {}) do
+        local e = spawnLocal(m, st.s.origin, st.s.q)
+        if e then
+            SetEntityLodDist(e, 500)
+            st.ground[#st.ground+1] = e
+        end
+    end
+end
+
 local function removeEntities(st)
+    for _,e in ipairs(st.ground or {}) do if DoesEntityExist(e) then DeleteEntity(e) end end
+    st.ground = {}
     for _,group in pairs(st.groups) do
         for _,p in pairs(group.props or {}) do if DoesEntityExist(p.e) then DeleteEntity(p.e) end end
         for _,e in ipairs(group) do if DoesEntityExist(e) then DeleteEntity(e) end end
     end
-    st.groups, st.played, st.ready = {}, {}, false
+    st.groups, st.played, st.ready, st.rest = {}, {}, false, {}
     st.scene = st.scene + 1
 end
 
@@ -773,6 +848,144 @@ local function move(st, ci, p, q)
     for _,pr in pairs(group.props or {}) do
         fracPose(st.s, pr.e, p + qrot(q,pr.offset), qmul(q,pr.rot))
     end
+end
+
+-- A baked fall can leave a piece resting on air: what it landed on in the bake (the ground, the map beside the
+-- structure, another piece) is not exactly where it is in the game. Once a fall is over, each moved piece with
+-- nothing within 25 cm under it is lowered onto what the game's own collision finds below it, lowest piece first
+-- so one can land on another lowered before it. (Seen 13 Dec 2026: girders 4-7 m above a pier of bridge_river.)
+local SETTLE_GAP, LEFT_GAP, ZONE_MARGIN = 0.25, 1.0, 12.0
+
+-- Inside the part of a structure that fell (its whole box, or for a bridge the fallen zones and 12 m either side)?
+local function inFallen(st, w)
+    local s, q = st.s, st.s.q
+    local l = qrot({ -q[1], -q[2], -q[3], q[4] }, w - s.origin)
+    local lo, hi = s.box[1], s.box[2]
+    if l.x < lo.x - 1.0 or l.y < lo.y - 1.0 or l.z < lo.z - 1.0 or l.x > hi.x + 1.0 or l.y > hi.y + 1.0 or l.z > hi.z + 1.0 then
+        return false
+    end
+    local z = st.fr.zones
+    if not z then return true end
+    local a = l.x * z.axis.x + l.y * z.axis.y
+    for k in pairs(st.zones) do
+        local r = z.list[k]
+        if r and a > r[1] - ZONE_MARGIN and a < r[2] + ZONE_MARGIN then return true end
+    end
+    return false
+end
+
+-- What a fall leaves in the air: map objects fixed on the structure that its hide lists miss (lamps, boxes, signs,
+-- seen floating 11-19 m up over bridge_river on 13 Dec 2026), and fixed pieces beside a fallen zone left with
+-- nothing under them (seen 1-8.75 m up there). Anything visible inside the fallen part with more than 1 m of air
+-- under it is hidden; the map objects come back with the structure (fracRestore).
+local function sweepLeftovers(st, scene)
+    local mine, moved = {}, {}
+    for ci, group in pairs(st.groups) do
+        for _, e in ipairs(group) do mine[e] = ci end
+        for _, pr in pairs(group.props or {}) do mine[pr.e] = ci end
+    end
+    for _, sc in ipairs(ABG_FRAC_BAKE[st.sid].scenarios) do
+        if st.jobs[sc.name] then for _, ci in ipairs(sc.chunks) do moved[ci] = true end end
+    end
+    local zoneOf = {}
+    for ci, c in ipairs(st.fr.chunks) do zoneOf[ci] = c[6] end
+    st.swept = st.swept or {}
+    local list = {}
+    for _, e in ipairs(GetGamePool('CObject')) do
+        if IsEntityVisible(e) and inFallen(st, GetEntityCoords(e)) then
+            local ci = mine[e]
+            -- ours: only fixed pieces (moved ones were just settled; a standing zone's pieces hold each other up)
+            if (ci and not moved[ci] and (not st.fr.zones or (zoneOf[ci] or 0) == 0))
+                or (not ci and not IsEntityAMissionEntity(e)) then
+                list[#list + 1] = { e = e, ci = ci, z = GetEntityCoords(e).z }
+            end
+        end
+    end
+    -- lowest first, and again until nothing changes: a piece resting on one that is hidden is then left in the air
+    table.sort(list, function(a, b) return a.z < b.z end)
+    local any = false
+    for _ = 1, 4 do
+        local changed = false
+        for n, c in ipairs(list) do
+            if not (st.rec.alive and scene == st.scene) then return end
+            if not c.done and DoesEntityExist(c.e) then
+                local gap = ABG_AirGap(c.e)
+                if gap > LEFT_GAP and gap < math.huge then
+                    c.done, changed, any = true, true, true
+                    local p, m = GetEntityCoords(c.e), GetEntityModel(c.e)
+                    if c.ci then
+                        for _, x in ipairs(st.groups[c.ci]) do setDetail(x, false) end
+                        for _, pr in pairs(st.groups[c.ci].props or {}) do SetEntityVisible(pr.e, false, false) end
+                    else
+                        CreateModelHideExcludingScriptObjects(p.x, p.y, p.z, 0.25, m, true)
+                        st.swept[#st.swept + 1] = { p = p, m = m }
+                    end
+                    if Config.Debug then print(('[abg_c4] %s: hid %s %d, %.2f m of air under it'):format(st.sid, c.ci and 'piece' or 'map object', c.ci or m, gap)) end
+                end
+            end
+            if n % 20 == 0 then Wait(0) end
+        end
+        if not changed then break end
+        Wait(0)
+    end
+    return any
+end
+
+local function settleScene(st, rest, scene)
+    Wait(0)                                         -- collision just switched on for the rubble: let the world see it
+    table.sort(rest, function(a, b) return a.p.z < b.p.z end)
+    for n, r in ipairs(rest) do
+        if not (st.rec.alive and scene == st.scene and st.groups[r.i]) then return end
+        local e = st.groups[r.i][1]
+        if DoesEntityExist(e) and not r.hidden then
+            local gap, _, tips = ABG_AirGap(e)
+            if gap > SETTLE_GAP and gap < math.huge then
+                r.p = r.p - vec3(0.0, 0.0, gap - 0.05)      -- kept: a later pass starts from where it is now
+                move(st, r.i, r.p, r.q)
+                if Config.Debug then print(('[abg_c4] settle %s chunk %d down %.2f m'):format(st.sid, r.i, gap - 0.05)) end
+                gap, _, tips = ABG_AirGap(e)
+            end
+            if tips then
+                -- held up by an edge or a corner only: it would tip off, so it goes (lowering it would cut into
+                -- what holds that corner)
+                r.hidden = true
+                for _, x in ipairs(st.groups[r.i]) do setDetail(x, false) end
+                for _, pr in pairs(st.groups[r.i].props or {}) do SetEntityVisible(pr.e, false, false) end
+                if Config.Debug then print(('[abg_c4] settle %s chunk %d hidden: it would tip off'):format(st.sid, r.i)) end
+            end
+        end
+        if n % 6 == 0 then Wait(0) end
+    end
+    Wait(0)
+    return sweepLeftovers(st, scene)
+end
+
+-- Every fallen zone's pieces, again each time another zone has finished falling: a piece that came to rest on a
+-- neighbouring zone still standing (or still falling) is left in the air once that zone has gone too (seen 13 Dec
+-- 2026: ls_bridge_steel piece 643, 14 m over the channel after both spans fell 1.5 s apart). One pass at a time.
+-- What the sweep hides may have held a fallen piece up (seen 13 Dec 2026: ls_bridge_vinewood piece 347 left 15.9 m
+-- over the freeway): then the pieces are settled once more, a few times at most.
+local function settleAll(st, scene)
+    if st.settling == scene then st.settleAgain = true return end
+    st.settling = scene
+    local passes = 0
+    repeat
+        st.settleAgain = false
+        local list = {}
+        for _, r in pairs(st.rest) do list[#list + 1] = r end
+        if settleScene(st, list, scene) and passes < 3 then st.settleAgain = true end
+        passes = passes + 1
+    until not st.settleAgain or not (st.rec.alive and scene == st.scene)
+    if st.settling == scene then st.settling = nil end
+end
+
+local function restingPoses(moving)
+    local rest = {}
+    for _, c in ipairs(moving) do
+        local p, q = trackPose(c.tr, 1e9, 1)
+        rest[#rest + 1] = { i = c.i, p = p, q = q }
+    end
+    return rest
 end
 
 local function applyFall(st, job, sc)
@@ -795,8 +1008,12 @@ local function applyFall(st, job, sc)
             move(st,c.i,p,q)
             SetEntityCollision(c.e,true,true)
         end
+        st.rest = st.rest or {}
+        for _, r in ipairs(restingPoses(moving)) do st.rest[r.i] = r end
+        settleAll(st, scene)
         return
     end
+    local all = restingPoses(moving)
     local C = Config.Collapse
     local ds = math.min(st.target.dust or 1.0, 2.5)
     local function alive() return st.rec.alive and scene == st.scene end
@@ -853,6 +1070,9 @@ local function applyFall(st, job, sc)
             Wait(0)
         end
         if alive() then
+            st.rest = st.rest or {}
+            for _, r in ipairs(all) do st.rest[r.i] = r end
+            settleAll(st, scene)
             for k,im in ipairs(sc.impacts or {}) do
                 if k%2 == 1 then
                     local w = s.origin + qrot(s.q,vec3(im[2],im[3],im[4]))
@@ -929,6 +1149,7 @@ local function buildScene(st)
     end
     if not st.rec.alive or range(st)>st.distance+150 then release() return false end
     dropProxy(st.sid)
+    spawnGround(st)
     local moving = {}
     for _,sc in ipairs(ABG_FRAC_BAKE[st.sid].scenarios) do
         if st.jobs[sc.name] then
@@ -968,7 +1189,7 @@ local function hideOriginal(st)
     hideMap(st.s,true)
     for _,h in ipairs(t.hideModels or {}) do CreateModelHide(h.at.x,h.at.y,h.at.z,h.r,h.model,true) end
     for _,h in ipairs(t.swapModels or {}) do
-        CreateModelSwap(h.at.x,h.at.y,h.at.z,3.0,h.model,h.night and NIGHT_STANDIN or LOD_STANDIN,false)
+        CreateModelSwap(h.at.x,h.at.y,h.at.z,3.0,h.model,h.night and NIGHT_STANDIN or LOD_STANDIN,true)
     end
     suppressInteriors(st)
 end
@@ -1060,6 +1281,7 @@ function fracRestore(t)
     removeEntities(st)
     for id in pairs(st.interiors) do DisableInterior(id,false) end
     for _,p in pairs(st.props) do RemoveModelHide(p.at.x,p.at.y,p.at.z,.5,p.model,false) end
+    for _,w in ipairs(st.swept or {}) do RemoveModelHide(w.p.x,w.p.y,w.p.z,.25,w.m,false) end
     if st.fr.zones then zoneTraffic(st,st.s,st.fr,nil,false) end
     if st.hidden then
         for _,h in ipairs(t.hideModels or {}) do RemoveModelHide(h.at.x,h.at.y,h.at.z,h.r,h.model,false) end

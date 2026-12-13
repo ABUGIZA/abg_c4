@@ -656,9 +656,45 @@ lib.addCommand('c4watch', {
         { name = 'dist', type = 'number', help = 'metres (0 = off)' },
         { name = 'angle', type = 'number', help = 'degrees around the target (default 200)', optional = true },
         { name = 'up', type = 'number', help = 'height as a part of the distance (default 0.3)', optional = true },
+        { name = 'along', type = 'number', help = 'look this many metres along the target (optional)', optional = true },
+        { name = 'side', type = 'number', help = 'look this many metres to its right (optional)', optional = true },
+        { name = 'lift', type = 'number', help = 'look this many metres higher (optional)', optional = true },
     },
 }, function(src, args)
-    TriggerClientEvent('abg_c4:watchTarget', src, args.id, args.dist, args.angle, args.up)
+    TriggerClientEvent('abg_c4:watchTarget', src, args.id, args.dist, args.angle, args.up, args.along, args.side, args.lift)
+end)
+
+lib.addCommand('c4float', {
+    help = 'abg_c4: test - list objects around a target with a gap under them (F8 console)', restricted = Config.AdminGroup,
+    params = {
+        { name = 'id', type = 'string', help = 'target id' },
+        { name = 'radius', type = 'number', help = 'metres (default 90)', optional = true },
+        { name = 'all', type = 'number', help = '1 = list every object on screen instead', optional = true },
+    },
+}, function(src, args)
+    TriggerClientEvent('abg_c4:floatCheck', src, args.id, args.radius, args.all == 1)
+end)
+
+lib.addCommand('c4holes', {
+    help = 'abg_c4: test - where under a structure the map has no collision (F8 console)', restricted = Config.AdminGroup,
+    params = {
+        { name = 'id', type = 'string', help = 'target id' },
+        { name = 'step', type = 'number', help = 'metres between rays (default 2)', optional = true },
+        { name = 'all', type = 'number', help = '1 = objects count too: only points with nothing at all under them', optional = true },
+        { name = 'dump', type = 'number', help = '1 = also the height hit at every point (for source/tools/floor_patch.py)', optional = true },
+    },
+}, function(src, args)
+    TriggerClientEvent('abg_c4:holes', src, args.id, args.step, args.all == 1, args.dump == 1)
+end)
+
+lib.addCommand('c4probe', {
+    help = 'abg_c4: test - what is at a point of the screen (F8 console)', restricted = Config.AdminGroup,
+    params = {
+        { name = 'x', type = 'number', help = '0 (left) to 1 (right)' },
+        { name = 'y', type = 'number', help = '0 (top) to 1 (bottom)' },
+    },
+}, function(src, args)
+    TriggerClientEvent('abg_c4:probe', src, args.x, args.y)
 end)
 
 lib.addCommand('c4look', { help = 'abg_c4: test camera - look at the nearest device (toggle)', restricted = Config.AdminGroup }, function(src)

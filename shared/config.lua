@@ -73,3 +73,6 @@ Config.Texts = {
     },
 }
 Config.Text = Config.Texts[Config.Language] or Config.Texts.en
+
+-- print what the collapse clean-up does (pieces lowered onto their support, leftovers hidden) to the F8 console
+Config.Debug = false

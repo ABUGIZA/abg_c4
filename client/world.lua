@@ -338,18 +338,37 @@ local function stopLayers(list)
     end
 end
 
+-- a dry surface flat enough to burn on, straight down from (x, y, top); nil if none
+local function burnFloor(x, y, top)
+    local ray = StartExpensiveSynchronousShapeTestLosProbe(x,y,top,x,y,top-300.0,17,0,7)
+    local status,hit,at,normal = GetShapeTestResult(ray)
+    if status ~= 2 or not (hit == 1 or hit == true) or normal.z < 0.35 then return nil end
+    local wet,level = GetWaterHeightNoWaves(at.x,at.y,at.z+8.0)
+    if wet and level >= at.z-0.05 then return nil end
+    return at
+end
+
 -- Resolve against the live scene, never cached ground height. A former
 -- deck can still report a hit while its collision is streaming out.
+-- Where a structure fell, the flames go on the highest surface of the rubble near the spot: the single ray
+-- slipped between the fallen beams to the floor under the pile, which hid the flames and left only the smoke
+-- (seen 13 Dec on the rail bridge: burning at z 10.9 under the rubble, no flame visible from any side).
 local function dropBurn(b)
     local c = b.raw
     local top = CollapseSurfaceCeiling(c) or (c.z + 1.0)
-    local ray = StartExpensiveSynchronousShapeTestLosProbe(c.x,c.y,top,c.x,c.y,top-300.0,17,0,7)
-    local status,hit,at,normal = GetShapeTestResult(ray)
-    b.supported = false
-    if status ~= 2 or not (hit == 1 or hit == true) or normal.z < 0.35 then return end
-    local wet,level = GetWaterHeightNoWaves(at.x,at.y,at.z+8.0)
-    if wet and level >= at.z-0.05 then return end
-    b.supported = true
+    local at = burnFloor(c.x, c.y, top)
+    if b.big then
+        for ring = 1, 2 do
+            local r = ring * 1.2 * b.size
+            for i = 0, 7 do
+                local a = i * math.pi / 4 + ring * math.pi / 8
+                local p = burnFloor(c.x + math.cos(a) * r, c.y + math.sin(a) * r, top)
+                if p and (not at or p.z > at.z + 0.3) then at = p end
+            end
+        end
+    end
+    b.supported = at ~= nil
+    if not at then return end
     if #(at-b.coords) > 0.12 then
         stopLayers(b.smokeFx)
         stopLayers(b.fireFx)
@@ -363,7 +382,7 @@ local function addBurn(b)
     local now = GetGameTimer()
     local cfg = b.big and Config.Burn.target or Config.Burn.plain
     local burn = {
-        id = 'burn' .. burnSeq, raw = b.coords, coords = b.coords, supported = false,
+        id = 'burn' .. burnSeq, raw = b.coords, coords = b.coords, supported = false, big = b.big,
         size = cfg.size * (b.landing and 0.75 or 1.0), noSmoke = b.landing,
         startAt = now + (b.delay or 0), fireLen = cfg.fire * 1000, fireEnd = now + b.fire, smokeEnd = now + b.smoke,
         smokeFx = {}, fireFx = {}, heat = 0.0, dist = 1e9,
@@ -382,7 +401,7 @@ end
 CreateThread(function()
     local C = Config.Burn
     while true do
-        local now, pc = GetGameTimer(), pedCoords()
+        local now, pc, cam = GetGameTimer(), pedCoords(), GetFinalRenderedCamCoord()
         local active = {}
         for i = #Burns, 1, -1 do
             local b = Burns[i]
@@ -390,8 +409,10 @@ CreateThread(function()
                 stopBurn(b)
                 table.remove(Burns, i)
             elseif now >= b.startAt then
-                b.dist = #(pc - b.coords)
-                b.viewDist = #(GetFinalRenderedCamCoord() - b.coords)
+                -- near = the player or the camera close by: a camera far from the player (a spectator or a
+                -- scripted camera) saw only the smoke - no flames, no floor search (seen 13 Dec: 0 flames from 25 m)
+                b.viewDist = #(cam - b.coords)
+                b.dist = math.min(#(pc - b.coords), b.viewDist)
                 active[#active + 1] = b
             end
         end
@@ -571,6 +592,37 @@ local function restoreTarget(id)
     if t then showMap(t) SetPropContact(t,"standing") end
 end
 
+-- How far a tipping prop turns before it meets the map: rays along the paths of points of its body (the axis from
+-- under half its height up to its top, and its front and sides), in steps of 2 degrees; the first hit ends the turn
+-- there and it leans on what it met. (Seen 13 Dec 2026: the Sandy Shores water tower fell through the shed beside it.)
+-- Map collision only (buildings, walls, the ground): fences and other props give way to it.
+local function tipLimit(t, f, obj, pos0, axis)
+    local mn, mx = GetModelDimensions(t.model)
+    local r = math.min(3.0, math.max(-mn.x, -mn.y, mx.x, mx.y) * 0.8)
+    local H = t.height or 10.0
+    local side = vec3(axis.x, axis.y, 0.0)
+    local pts = {}
+    for _, k in ipairs({ 0.45, 0.6, 0.75, 0.9, 1.0 }) do
+        local o = pos0 + vec3(0.0, 0.0, H * k) - f.pivot
+        local w = math.min(r, H * k * 0.5)
+        pts[#pts + 1] = o
+        pts[#pts + 1] = o + f.dir * w
+        pts[#pts + 1] = o + side * w
+        pts[#pts + 1] = o - side * w
+    end
+    local steps = math.max(1, math.ceil(f.angle / 2.0))
+    for i = 1, steps do
+        local a0, a1 = math.rad(f.angle) * (i - 1) / steps, math.rad(f.angle) * i / steps
+        for _, o in ipairs(pts) do
+            local p0, p1 = f.pivot + rotate(o, axis, a0), f.pivot + rotate(o, axis, a1)
+            local ray = StartExpensiveSynchronousShapeTestLosProbe(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 1, obj, 7)
+            local _, hit = GetShapeTestResult(ray)
+            if hit == 1 or hit == true then return f.angle * (i - 1) / steps end
+        end
+    end
+    return f.angle
+end
+
 local function impact(t, top, isHost)
     local dist = #(pedCoords() - top)
     if isHost then AddExplosion(top.x, top.y, top.z, 2, 0.0, true, true, 1.5) end
@@ -625,6 +677,11 @@ local function fallTarget(f, isHost)
     if okG and math.abs(gz - f.pivot.z) < 15.0 then f.pivot = vec3(f.pivot.x, f.pivot.y, gz) end
     local axis = vec3(-f.dir.y, f.dir.x, 0.0)
     local offset0 = pos0 - f.pivot
+    local full = f.angle
+    f.angle = tipLimit(t, f, rec.obj, pos0, axis)
+    if f.angle < full then
+        print(('[abg_c4] %s tips %.0f of %.0f degrees: it meets the map there'):format(t.id, f.angle, full))
+    end
     local function pose(p)
         local a = math.rad(f.angle) * p
         local o = rotate(offset0, axis, a)
@@ -650,7 +707,7 @@ local function fallTarget(f, isHost)
                 Wait(0)
             end
             if Fallen[f.id] == rec then
-                local top = f.pivot + f.dir * (t.height or 10.0) * 0.85
+                local top = f.pivot + rotate(pos0 + vec3(0.0, 0.0, (t.height or 10.0) * 0.85) - f.pivot, axis, math.rad(f.angle))
                 impact(t, top, isHost)
             end
         end)
@@ -756,9 +813,11 @@ RegisterNetEvent('abg_c4:lookBomb', function()
     if best then lookCam = EntityCam(best.dev.body, vec3(0.0, -0.75, 0.75), vec3(0.0, 0.0, 0.08), 45.0) end
 end)
 
--- admin test camera: look at a target from `dist` metres, `ang` degrees around it (0 = back to normal)
+-- admin test camera: look at a target from `dist` metres, `ang` degrees around it (0 = back to normal).
+-- along/side/lift (optional, metres): move the looked-at point from the target's centre along its heading, to its
+-- right and up, to inspect one part of the rubble up close.
 local watchCam
-RegisterNetEvent('abg_c4:watchTarget', function(id, dist, ang, up)
+RegisterNetEvent('abg_c4:watchTarget', function(id, dist, ang, up, along, side, lift)
     if watchCam then
         EndCam(watchCam)
         ClearFocus()
@@ -767,13 +826,145 @@ RegisterNetEvent('abg_c4:watchTarget', function(id, dist, ang, up)
     local t = targetById(id)
     if not t or not dist or dist <= 0 then return end
     local a = math.rad((t.heading or 0.0) + (ang or 200.0))
+    local h = math.rad(t.heading or 0.0)
     local c = t.coords + vec3(0.0, 0.0, (t.height or 10.0) * 0.25)
+        + vec3(-math.sin(h), math.cos(h), 0.0) * (along or 0.0)
+        + vec3(math.cos(h), math.sin(h), 0.0) * (side or 0.0)
+        + vec3(0.0, 0.0, lift or 0.0)
     local p = c + vec3(math.cos(a) * dist, math.sin(a) * dist, dist * (up or 0.3))
     watchCam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', p.x, p.y, p.z, 0.0, 0.0, 0.0, 50.0, false, 2)
     PointCamAtCoord(watchCam, c.x, c.y, c.z)
     SetCamActive(watchCam, true)
     RenderScriptCams(true, false, 0, true, false)
     SetFocusPosAndVel(c.x, c.y, c.z, 0.0, 0.0, 0.0)
+end)
+
+-- admin test: list every visible object within `radius` m of a target that has nothing under it (a gap of more than
+-- 0.5 m between its lowest point and what the game's collision finds below). Printed to the F8 console / client log.
+-- With `all`, every visible object on screen is listed with where it is on the screen (x, y from 0 to 1).
+RegisterNetEvent('abg_c4:floatCheck', function(id, radius, all)
+    local t = targetById(id)
+    if not t then return end
+    local r, checked, found = radius or 90.0, 0, 0
+    for _, e in ipairs(GetGamePool('CObject')) do
+        local p = GetEntityCoords(e)
+        if #(p - t.coords) < r and IsEntityVisible(e) then
+            checked = checked + 1
+            local gap, size = ABG_AirGap(e)
+            local on, sx, sy = GetScreenCoordFromWorldCoord(p.x, p.y, p.z)
+            if all and on then
+                print(('[abg_c4] seen %s model=%d at %.2f %.2f %.2f screen %.3f %.3f gap=%s size=%.1f collision=%s'):format(id,
+                    GetEntityModel(e), p.x, p.y, p.z, sx, sy, gap == math.huge and 'none' or ('%.2f'):format(gap), size,
+                    tostring(not GetEntityCollisionDisabled(e))))
+            elseif not all and gap > 0.5 then
+                found = found + 1
+                -- one long ray from above the middle too: what is under it at all (map = 0, object = 3)
+                local h = StartExpensiveSynchronousShapeTestLosProbe(p.x, p.y, p.z + 30.0, p.x, p.y, p.z - 100.0, 1 | 16, e, 7)
+                local _, hit, at, _, he = GetShapeTestResult(h)
+                local below = (hit == 1 or hit == true) and ('%.2f/%d'):format(at.z, he ~= 0 and DoesEntityExist(he) and GetEntityType(he) or 0) or 'none'
+                print(('[abg_c4] float %s model=%d at %.2f %.2f %.2f gap=%s size=%.1f below=%s'):format(id, GetEntityModel(e),
+                    p.x, p.y, p.z, gap == math.huge and 'none' or ('%.2f'):format(gap), size, below))
+            end
+        end
+    end
+    print(('[abg_c4] float %s: %d objects checked, %d with a gap under them'):format(id, checked, found))
+end)
+
+-- admin test: where under a structure the map itself has no collision (only the standing structure's own collision
+-- object covers it, so it opens when the structure falls). Vertical rays over its footprint that hit only the map.
+-- With `all`, objects count too: what is left is where nothing at all would hold a player (after a collapse).
+RegisterNetEvent('abg_c4:holes', function(id, step, all, dump)
+    local t = targetById(id)
+    local s = t and t.structure and ABG_STRUCTURES and ABG_STRUCTURES[t.structure]
+    if not s then return print(('[abg_c4] holes %s: no structure'):format(tostring(id))) end
+    step = step or 2.0
+    local lo, hi = s.box[1], s.box[2]
+    -- the standing collision object can reach past the box (a bridge's approaches): over both
+    if s.proxy and LoadModel(s.proxy) then
+        local mn, mx = GetModelDimensions(s.proxy)
+        lo = vec3(math.min(lo.x, mn.x), math.min(lo.y, mn.y), math.min(lo.z, mn.z))
+        hi = vec3(math.max(hi.x, mx.x), math.max(hi.y, mx.y), math.max(hi.z, mx.z))
+    end
+    local h = math.rad(s.heading or 0.0)
+    local c, sn = math.cos(h), math.sin(h)
+    local top, bottom = s.origin.z + hi.z + 20.0, s.base - 30.0
+    local n, miss = 0, 0
+    -- with objects: where the ground a fallen structure leaves (rest_ground.py, floor_patch.py) is hit first, marked
+    -- with a green dot for a minute, to compare with what is drawn there
+    local mine = { [GetHashKey(('abg_st_%s_rest'):format(t.structure))] = true, [GetHashKey(('abg_st_%s_floor'):format(t.structure))] = true }
+    local dots = {}
+    for x = lo.x, hi.x, step do
+        for y = lo.y, hi.y, step do
+            local wx, wy = s.origin.x + x * c - y * sn, s.origin.y + x * sn + y * c
+            local ray = StartExpensiveSynchronousShapeTestLosProbe(wx, wy, top, wx, wy, bottom, all and (1 | 16) or 1, 0, 7)
+            local _, hit, at, _, e = GetShapeTestResult(ray)
+            n = n + 1
+            if hit ~= 1 and hit ~= true then
+                miss = miss + 1
+                print(('[abg_c4] hole %s %.1f %.1f world %.2f %.2f'):format(id, x, y, wx, wy))
+            elseif all and e and e ~= 0 and DoesEntityExist(e) and GetEntityType(e) ~= 0 and mine[GetEntityModel(e)] then
+                dots[#dots + 1] = at
+            elseif dump then
+                -- the height of what is hit (floor_patch.py lays the floor of a fallen building at it)
+                print(('[abg_c4] ground %s %.2f %.2f z %.2f'):format(id, x, y, at.z))
+            end
+        end
+        Wait(0)
+    end
+    print(('[abg_c4] holes %s: %d of %d points have no %s under them'):format(id, miss, n, all and 'collision at all' or 'map collision'))
+    if all then
+        print(('[abg_c4] holes %s: %d points land first on the ground it leaves'):format(id, #dots))
+        local untilT = GetGameTimer() + 60000
+        CreateThread(function()
+            while GetGameTimer() < untilT do
+                for _, p in ipairs(dots) do
+                    DrawMarker(28, p.x, p.y, p.z + 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 40, 255, 80, 220,
+                        false, false, 2, false, nil, nil, false)
+                end
+                Wait(0)
+            end
+        end)
+    end
+end)
+
+-- admin test: what is at a point of the screen (x, y from 0 to 1)? Casts a ray from the camera through that point and
+-- prints what it hits: where, the entity type and model (0 = map collision, which has no entity), and the gap under it.
+-- Something seen there but not hit has no collision.
+RegisterNetEvent('abg_c4:probe', function(sx, sy)
+    local cam, rot = GetFinalRenderedCamCoord(), GetFinalRenderedCamRot(2)
+    local p, h = math.rad(rot.x), math.rad(rot.z)
+    local fwd = vec3(-math.sin(h) * math.cos(p), math.cos(h) * math.cos(p), math.sin(p))
+    local right = vec3(math.cos(h), math.sin(h), 0.0)
+    local up = vec3(right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x)
+    local t = math.tan(math.rad(GetFinalRenderedCamFov()) / 2)
+    local d = fwd + right * ((2 * sx - 1) * t * GetAspectRatio(false)) + up * ((1 - 2 * sy) * t)
+    d = d / #d
+    local ray = StartExpensiveSynchronousShapeTestLosProbe(cam.x, cam.y, cam.z, cam.x + d.x * 300, cam.y + d.y * 300,
+        cam.z + d.z * 300, 1 | 2 | 16, PlayerPedId(), 7)
+    local _, hit, at, _, e = GetShapeTestResult(ray)
+    if hit ~= 1 and hit ~= true then
+        return print(('[abg_c4] probe %.3f %.3f: nothing (camera %.1f %.1f %.1f, looking %.2f %.2f %.2f, hit=%s)'):format(sx, sy,
+            cam.x, cam.y, cam.z, d.x, d.y, d.z, tostring(hit)))
+    end
+    local kind, model, gap = 0, 0, ''
+    -- a map building hit comes back as a handle too, but reading its model fails: type 0 = the map
+    if e and e ~= 0 and DoesEntityExist(e) and GetEntityType(e) ~= 0 then
+        kind, model = GetEntityType(e), GetEntityModel(e)
+        local g = ABG_AirGap(e)
+        gap = (' gap=%s mission=%s'):format(g == math.huge and 'none' or ('%.2f'):format(g), tostring(IsEntityAMissionEntity(e)))
+        -- and straight under that point, past this object: what holds it up
+        local down = StartExpensiveSynchronousShapeTestLosProbe(at.x, at.y, at.z, at.x, at.y, at.z - 60.0, 1 | 16, e, 7)
+        local _, dh, dat, _, de = GetShapeTestResult(down)
+        if dh == 1 or dh == true then
+            local dk = (de ~= 0 and DoesEntityExist(de)) and GetEntityType(de) or 0
+            gap = gap .. (' under=%.2f type=%d model=%d visible=%s'):format(dat.z, dk, dk ~= 0 and GetEntityModel(de) or 0,
+                dk ~= 0 and tostring(IsEntityVisible(de)) or 'map')
+        else
+            gap = gap .. ' under=none'
+        end
+    end
+    print(('[abg_c4] probe %.3f %.3f: hit %.2f %.2f %.2f type=%d model=%d%s'):format(sx, sy, at.x, at.y, at.z,
+        kind, model, gap))
 end)
 
 -- admin test camera: look at the newest fire/smoke from a distance (0 = back to normal)
@@ -794,9 +985,11 @@ RegisterNetEvent('abg_c4:viewSmoke', function(dist)
     SetCamActive(viewCam, true)
     RenderScriptCams(true, false, 0, true, false)
     SetFocusPosAndVel(p.x, p.y, p.z, 0.0, 0.0, 0.0)
-    local n = 0
+    local n, f = 0, 0
     for _ in pairs(s.smokeFx) do n = n + 1 end
-    print(('[abg_c4] fire/smoke view from %.0f m (%d smoke columns drawn, heat %.2f)'):format(dist, n, s.heat))
+    for _ in pairs(s.fireFx) do f = f + 1 end
+    print(('[abg_c4] fire/smoke view from %.0f m (%d smoke columns, %d flames drawn, heat %.2f, on the floor: %s, at %.1f %.1f %.1f)'):format(
+        dist, n, f, s.heat, tostring(s.supported), s.coords.x, s.coords.y, s.coords.z))
 end)
 
 -- ---------------------------------------------------------------- start-up: draw the current world (late joiners too)

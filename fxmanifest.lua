@@ -47,6 +47,8 @@ files {
     'stream/abg_c4_slods.ytyp',
     'stream/track/abg_c4_rail.ytyp',
     'stream/struct/abg_c4_contact.ytyp',
+    'stream/struct/abg_c4_rest.ytyp',
+    'stream/struct/abg_c4_floor.ytyp',
     'gtxd.meta',
 }
 data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_props.ytyp'     -- the device model
@@ -56,3 +58,5 @@ data_file 'DLC_ITYP_REQUEST' 'stream/abg_c4_slods.ytyp'     -- far block models 
 data_file 'GTXD_PARENTING_DATA' 'gtxd.meta'                 -- generated: each bridge's own texture set takes the rest from the map's road set
 data_file 'DLC_ITYP_REQUEST' 'stream/track/abg_c4_rail.ytyp'
 data_file 'DLC_ITYP_REQUEST' 'stream/struct/abg_c4_contact.ytyp'
+data_file 'DLC_ITYP_REQUEST' 'stream/struct/abg_c4_rest.ytyp'      -- ground a fallen bridge leaves (source/tools/rest_ground.py)
+data_file 'DLC_ITYP_REQUEST' 'stream/struct/abg_c4_floor.ytyp'     -- floor over the hole a fallen building leaves (source/tools/floor_patch.py)

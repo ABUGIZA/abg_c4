@@ -21,15 +21,17 @@ Config.Explosion = {
 
 -- fire and smoke after every explosion: GTA's own particle effects, drawn by every client at the same spot.
 -- Smoke-only plumes follow the actual surface. The second layer is near detail.
+-- 13 Dec: flames 0.29/0.19 were lost under the fallen pieces next to the 4.4/2.6 smoke (seen from 12-25 m):
+-- flames raised, smoke lowered.
 Config.Burn = {
     smoke = {
-        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 4.4, offset = vec3(0.0, 0.0, 0.15) },
-        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 2.6, offset = vec3(1.1, -0.8, 0.2), nearOnly = 850.0 },
+        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 3.4, offset = vec3(0.0, 0.0, 0.15) },
+        { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 1.9, offset = vec3(1.1, -0.8, 0.2), nearOnly = 850.0 },
         { asset = 'scr_agencyheistb', name = 'scr_agency3b_blding_smoke', scale = 7.2, offset = vec3(0.0, 0.0, 9.0), farOnly = 1200.0 },
     },
     fire = {
-        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.29, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
-        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.19, offset = vec3(-1.2, 0.8, 0.0), life = 0.45 },
+        { asset = 'core', name = 'ent_ray_ch2_farm_fire_u_l', scale = 0.8, offset = vec3(0.4, 0.3, 0.0), life = 1.0 },
+        { asset = 'des_trailerpark', name = 'ent_ray_trailerpark_fires', scale = 0.55, offset = vec3(-1.2, 0.8, 0.0), life = 0.45 },
     },
     plain = { fire = 75, smoke = 180, size = 1.0 },       -- seconds; size multiplies every scale and offset
     target = { fire = 180, smoke = 420, size = 1.35 },    -- a structure fell
@@ -58,7 +60,7 @@ Config.Collapse = {
         `prop_rock_5_smash3`, `prop_byard_sleeper01`, `prop_cons_plyboard_01`, `prop_scaffold_pole`, `prop_ld_rubble_03`, `prop_ld_rubble_04` } },
     dustPoints = 6, lingerTime = 45000,
     swapLods = true,   -- hide the far models (LOD) of a fallen structure by a model swap (false = they stay visible from ~100 m)
-    swapNightSlods = false,  -- night-light models (lit windows, lit signs): tested 7 Dec, the game ignores swaps of them (no crash, no effect)
+    swapNightSlods = false,   -- night-light models (lit windows, lit signs): tested 7 Dec, the game ignores swaps of them (no crash, no effect)
     rumbleType = 26, impactType = 16,  -- invisible, harmless GTA explosions (EXP_TAG_TRAIN, EXP_TAG_SHIP_DESTROY): their sound
     -- low rubble heaps left on the ground (v_ilev_fib_debris was dropped: in town it stood up like a dark door frame)
     rubble = { `prop_ld_rubble_01`, `prop_ld_rubble_02`, `prop_ld_rubble_03`, `prop_ld_rubble_04` },
