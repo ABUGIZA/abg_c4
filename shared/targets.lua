@@ -58,6 +58,8 @@ Config.Targets = {
         coords = vec3(912.426, -2552.417, 31.329), heading = 84.6,
         supports = { vec3(-8.88, -8.92, 0.0), vec3(-8.88, -0.02, 0.0), vec3(0.0, -8.92, 0.0), vec3(0.0, -0.02, 0.0) },
         com = vec3(-4.44, -4.47, 20.0), height = 60.0, zone = 22.0, supportHeight = 14.0,
+        -- its cross-arms (60-90 % of its height) reach 7.9 m each side along its x, 2.8 m along y (prop_pylon_04's mesh)
+        topSize = vec2(7.9, 2.8),
         -- the two spans of power line it carries (each runs from it to the next pylon): they hung in the air after it fell
         hideModels = {
             { model = `id1_18_cablemesh127931_hvhvy`, at = vec3(985.8, -2555.4, 69.2), r = 2.0 },

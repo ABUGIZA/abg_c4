@@ -191,12 +191,19 @@ local function evaluate(t, broken, blast)
     if stable(hull, com, t.margin or 0.25) then return nil end
     local pivotL, dirL
     if #hull == 0 then
-        -- nothing left: falls away from the blast, around its base centre
+        -- nothing left: falls away from the blast, over the edge of its feet on that side (around its base centre
+        -- its front feet sank up to 2 m into the ground and the port water tower stopped at 63 degrees with its tank
+        -- held up in the air by them, 14 Dec 2026)
         local r, f = targetBasis(t)
         local d = vec3(t.coords.x - blast.x, t.coords.y - blast.y, 0.0)
         local dl = vec2(d.x * r.x + d.y * r.y, d.x * f.x + d.y * f.y)
         if #dl < 0.01 then dl = vec2(1.0, 0.0) end
-        pivotL, dirL = com, dl / #dl
+        dirL = dl / #dl
+        local reach = 0.0
+        for _, s in ipairs(t.supports) do
+            reach = math.max(reach, (s.x - com.x) * dirL.x + (s.y - com.y) * dirL.y)
+        end
+        pivotL = com + dirL * reach
     else
         pivotL = nearestOnHull(hull, com)
         local d = com - pivotL

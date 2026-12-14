@@ -632,39 +632,61 @@ local function tipLimit(t, f, obj, pos0, axis)
     local spread = 0.0
     for _, s in ipairs(t.supports or {}) do spread = math.max(spread, #(vec2(s.x, s.y) - vec2(com.x, com.y))) end
     local foot, kTop = math.min(r, spread > 0.0 and spread or r), t.bodyTop or 0.6
-    local function width(k) return k < kTop and foot or r end
+    -- t.topSize: the top's own half-width along its x and y, where it is wider one way than r (the Cypress pylon's
+    -- cross-arms reach 7.9 m each side: taken 3 m wide, they swung through the rail bridge's truss, 14 Dec 2026)
+    local right, fwd = vec3(math.cos(h), math.sin(h), 0.0), vec3(-math.sin(h), math.cos(h), 0.0)
+    local function offsets(k)
+        if k >= kTop and t.topSize then
+            local x, y = right * t.topSize.x, fwd * t.topSize.y
+            return { x, -x, y, -y }
+        end
+        local w = k < kTop and foot or r
+        return { f.dir * w, side * w, -side * w }
+    end
     local function at(k) return c0 + vec3(0.0, 0.0, H * k) - f.pivot end
     local pts, lines = {}, {}
-    for _, seg in ipairs({ { 0.3, kTop, foot }, { kTop, 1.0, r } }) do
-        local a, b, w = at(seg[1]), at(seg[2]), seg[3]
+    for _, seg in ipairs({ { 0.3, kTop }, { kTop, 1.0 } }) do
+        local a, b = at(seg[1]), at(seg[2])
         lines[#lines + 1] = { a, b }
-        lines[#lines + 1] = { a + f.dir * w, b + f.dir * w }
-        lines[#lines + 1] = { a + side * w, b + side * w }
-        lines[#lines + 1] = { a - side * w, b - side * w }
+        for _, d in ipairs(offsets(seg[1])) do lines[#lines + 1] = { a + d, b + d } end
     end
     for n = 0, 14 do
         local k = 0.3 + n * 0.05
-        local o, w = at(k), width(k)
+        local o = at(k)
         pts[#pts + 1] = o
-        pts[#pts + 1] = o + f.dir * w
-        pts[#pts + 1] = o + side * w
-        pts[#pts + 1] = o - side * w
+        for _, d in ipairs(offsets(k)) do pts[#pts + 1] = o + d end
     end
     local function probe(p0, p1)
         local ray = StartExpensiveSynchronousShapeTestLosProbe(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 1, obj, 7)
         local _, hit, at, _, ent = GetShapeTestResult(ray)
         if hit == 1 or hit == true then return at, ent end
     end
-    local steps = math.max(1, math.ceil(f.angle / 2.0))
-    for i = 1, steps do
-        local a0, a1 = math.rad(f.angle) * (i - 1) / steps, math.rad(f.angle) * i / steps
+    -- turning from a0 to a1 (radians): what it meets on the way
+    local function meets(a0, a1)
         for _, o in ipairs(pts) do
             local at, ent = probe(f.pivot + rotate(o, axis, a0), f.pivot + rotate(o, axis, a1))
-            if at then return f.angle * (i - 1) / steps, at, ent end
+            if at then return at, ent end
         end
         for _, l in ipairs(lines) do
             local at, ent = probe(f.pivot + rotate(l[1], axis, a1), f.pivot + rotate(l[2], axis, a1))
-            if at then return f.angle * (i - 1) / steps, at, ent end
+            if at then return at, ent end
+        end
+    end
+    local steps = math.max(1, math.ceil(f.angle / 2.0))
+    for i = 1, steps do
+        local a0, a1 = math.rad(f.angle) * (i - 1) / steps, math.rad(f.angle) * i / steps
+        local at, ent = meets(a0, a1)
+        if at then
+            -- the last 2 degrees in halves down to 1/16 degree, then 0.2 m back from it (its parts are thicker than
+            -- the rays): it stopped up to 2 degrees early, the Cypress pylon 1.4 m short of the truss it leans on,
+            -- held up by nothing (14 Dec 2026)
+            for _ = 1, 5 do
+                local mid = (a0 + a1) / 2
+                local at2, ent2 = meets(a0, mid)
+                if at2 then a1, at, ent = mid, at2, ent2 else a0 = mid end
+            end
+            local reach = math.max(1.0, #(at - f.pivot))
+            return math.max(0.0, math.deg(a0 - 0.2 / reach)), at, ent
         end
     end
     return f.angle
@@ -764,7 +786,7 @@ local function fallTarget(f, isHost)
     local offset0 = pos0 - f.pivot
     if f.angle < full or turned then
         local kind = (ent and ent ~= 0 and DoesEntityExist(ent)) and GetEntityType(ent) or 0
-        print(('[abg_c4] %s tips %.0f of %.0f degrees%s: it meets the map there (%.1f %.1f %.1f, entity type %d)'):format(
+        print(('[abg_c4] %s tips %.1f of %.0f degrees%s: it meets the map there (%.1f %.1f %.1f, entity type %d)'):format(
             t.id, f.angle, full, turned and ' (the way it leant was blocked: turned)' or '',
             at and at.x or 0, at and at.y or 0, at and at.z or 0, kind))
         local top = f.pivot + rotate(pos0 + vec3(0.0, 0.0, H * 0.85) - f.pivot, axis, math.rad(f.angle))
