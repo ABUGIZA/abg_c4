@@ -7,7 +7,8 @@ whole block (SLOD), and from further away a model of several blocks. The FIB tow
 IAA tower and the plaza) and by dt1_lod_03_04_05_11 (four blocks): swapping those for nothing would take the
 neighbours away too. So for every SLOD above a structure's far models this tool writes a copy without the triangles
 that lie inside the structure's box (above its foot), and the client swaps the original for the copy while the
-structure is down (shared/slods.lua).
+structure is down (shared/slods.lua). Map models named under "cut" in structures.json (near models that cover the
+structure and its surroundings, such as the FIB plaza's trims) get a cut copy the same way.
 
 Reads shared/structures.lua (written by structbuild.py) and the game's map files; writes stream/slod/abg_sl_*.ydr,
 stream/abg_c4_slods.ytyp and shared/slods.lua."""
@@ -324,6 +325,18 @@ def main():
                     seen.add(key)
                     slods.append(p)
                 p = parent_of(p)
+        # map models of the block that reach into the structure but are not part of it, because they cover the
+        # surroundings too ("cut" in structures.json): cut the same way. dt1_05_detailsc holds the FIB plaza's trims and
+        # the tower's own trim strip at 74 m, which stood in the air over the rubble (14 Dec 2026). Added last, so the
+        # numbers of the block copies before them stay.
+        for name in sp.get("cut", []):
+            ce = min((e for e in ents if e["name"] == name), key=lambda e: np.linalg.norm(np.array(e["pos"]) - st["origin"]),
+                     default=None)
+            if ce is None:
+                print("  %s: cut model %s not found" % (sid, name))
+            elif (ce["ymap"], ce["index"]) not in seen:
+                seen.add((ce["ymap"], ce["index"]))
+                slods.append(ce)
         entries = []
         for k, e in enumerate(slods):
             ar = archs.get(e["name"])

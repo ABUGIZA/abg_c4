@@ -416,6 +416,43 @@ local function updateBlocks(sid, mask)
     end)
 end
 
+-- ---------------------------------------------------------------- map files built anew
+-- A live CreateModelHide/Swap does not reach some map entities that are already drawn: the FIB tower's animated
+-- window-cleaning rail (dt1_05_lad_mc02) and its red roof lamps (prop_wall_light_10a, drawn without becoming live
+-- objects) stayed in the air when it fell with a camera near (14 Dec 2026), while a hide made before they load works.
+-- So the map files a target names (t.reloadMaps) are unloaded and loaded again once its hides and swaps are in place
+-- (the block swaps load first): their entities are built anew under them. The same after a restore (built visible
+-- again) and once when this resource starts (one a previous run left hidden). Their other entities are gone for a
+-- moment. (Moving the entities away with FiveM's UpdateMapdataEntity hid them too, but the game crashed later: it
+-- adds to the map file's own data on every call.)
+local mapUnloaded, reloadSeq = {}, {}
+AddEventHandler('mapDataUnloaded', function(h) mapUnloaded[h] = GetGameTimer() end)
+
+local function reloadMaps(t)
+    if not t.reloadMaps then return end
+    local seq = (reloadSeq[t.id] or 0) + 1
+    reloadSeq[t.id] = seq
+    CreateThread(function()
+        local limit = GetGameTimer() + 8000
+        while refreshing and GetGameTimer() < limit do Wait(100) end
+        Wait(0)
+        if reloadSeq[t.id] ~= seq or stopping then return end
+        local start = GetGameTimer()
+        for _, name in ipairs(t.reloadMaps) do RemoveIpl(name) end
+        -- wait for the unload (a map file not loaded now sends none: then 1.5 s)
+        local pending = #t.reloadMaps
+        while pending > 0 and GetGameTimer() < start + 1500 do
+            Wait(0)
+            pending = 0
+            for _, name in ipairs(t.reloadMaps) do
+                if (mapUnloaded[GetHashKey(name)] or 0) < start then pending = pending + 1 end
+            end
+        end
+        for _, name in ipairs(t.reloadMaps) do RequestIpl(name) end
+        if Config.Debug then print(('[abg_c4] %s: map files built anew (%d not unloaded)'):format(t.id, pending)) end
+    end)
+end
+
 local function hideMap(s, on)
     for _, p in ipairs(s.parts) do
         -- p.alt: the base model of a part an online map pack renamed (hei_id2_14_brga): hidden too, in case both stand
@@ -1250,6 +1287,7 @@ local function hideOriginal(st)
         CreateModelSwap(h.at.x,h.at.y,h.at.z,3.0,h.model,h.night and NIGHT_STANDIN or LOD_STANDIN,true)
     end
     suppressInteriors(st)
+    reloadMaps(t)
 end
 
 local function reconcile(st)
@@ -1354,6 +1392,7 @@ function IsFracTarget(t)
 end
 
 CreateThread(function()
+    for _, t in ipairs(Config.Targets) do reloadMaps(t) end   -- (see reloadMaps: one a previous run left hidden)
     LoadModel(LOD_STANDIN)
     LoadModel(NIGHT_STANDIN)
     while true do
@@ -1402,6 +1441,7 @@ function StructRestore(t)
     end
     Down[t.structure] = nil
     hideMap(s, false)
+    reloadMaps(t)
     if not fractured then roads(t, false) end
     -- Restore the standing floor in the same frame if still in memory.
     if rec == nil and #(GetEntityCoords(PlayerPedId())-s.origin)<NEAR and

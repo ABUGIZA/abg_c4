@@ -248,6 +248,9 @@ Config.Targets = {
                      vec3(-37.0, 0.0, -108.5), vec3(-24.8, -24.8, -122.8), vec3(0.0, -32.0, -122.4), vec3(26.6, -26.6, -107.2) },
         com = vec3(0.0, 0.0, -10.0), height = 237.0, drop = 230.0, tilt = 3.0, critical = 0.25, straightDown = 0.6,
         zone = 60.0, supportHeight = 8.0, supportRadius = 6.0, dust = 6.0, chunkLod = 1500.0,
+        -- map file built anew at a fall and a restore (client/structures.lua, reloadMaps): its window-cleaning rail
+        -- (dt1_05_lad_mc02), red roof lamps and the facade trims (dt1_05_detailsc) are not reached by a live hide
+        reloadMaps = { 'hei_dt1_05_strm_0' },
         interiorTypes = {
             { 'v_fib01', vec3(108.247, -753.535, 233.152) },
             { 'v_fib02', vec3(135.332, -746.367, 245.152) },
@@ -267,6 +270,16 @@ Config.Targets = {
             { model = `dt1_05_walllightmission`, at = vec3(168.451, -738.424, 73.722), r = 0.6 },
             { model = `dt1_05_walllightmission`, at = vec3(169.385, -760.077, 73.722), r = 0.6 },
             { model = `dt1_05_walllightmission`, at = vec3(171.070, -749.143, 73.722), r = 0.6 },
+            -- lamps of the same facade band and the desks and fax machines of the office floors (dt1_05_request),
+            -- named by no list before (14 Dec 2026)
+            { model = `prop_wall_light_03a`, at = vec3(165.620, -743.680, 76.650), r = 0.6 },
+            { model = `prop_wall_light_02a`, at = vec3(143.870, -720.330, 74.750), r = 0.6 },
+            { model = `prop_wall_light_02a`, at = vec3(162.090, -729.380, 74.750), r = 0.6 },
+            { model = `prop_wall_light_02a`, at = vec3(171.380, -749.130, 74.750), r = 0.6 },
+            { model = `prop_wall_light_02a`, at = vec3(166.370, -769.120, 74.750), r = 0.6 },
+            { model = `dt1_05_deskseta_iref`, at = vec3(150.0, -748.0, 157.0), r = 90.0 },
+            { model = `dt1_05_desksetb_iref`, at = vec3(150.0, -748.0, 157.0), r = 90.0 },
+            { model = `prop_fax_01`, at = vec3(150.0, -748.0, 157.0), r = 90.0 },
             { model = `prop_alarm_01`, at = vec3(166.053, -759.050, 77.571), r = 0.6 },
             { model = `prop_alarm_02`, at = vec3(165.297, -739.912, 76.454), r = 0.6 },
             { model = `prop_elecbox_05a`, at = vec3(167.042, -748.045, 73.169), r = 0.6 },

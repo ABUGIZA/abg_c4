@@ -54,6 +54,7 @@
                                        { "name": "dt1_05_templightfix2", "hide_only": true }, { "name": "dt1_05_fib_fakelobby", "hide_only": true } ],
       "exclude": ["hedge", "walllight", "furgrass", "gold", "detailsc", "props_", "prop_", "pipe", "v_ilev", "v_fib", "v_office",
                   "interiorlodbox", "fib_heist", "fib_cut", "mission", "colplug", "repair", "carpark", "undpass", "dt1_rd", "top_dc"],
+      "cut": ["dt1_05_detailsc"],
       "frac": { "short": "fb", "cell": [15.0, 15.0, 13.0], "fill": 0.08, "density": 2400, "lod": 1500, "uv": 4.0,
                 "bake": { "kind": "collapse", "keep_ground": true, "joint_strength": 1500.0, "blast_speed": 7.0, "floor": 14.0,
                           "seconds": 22, "substeps": 10, "iterations": 15 } } },
